@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ぷちとも 1.0.0 ｜ はじめての設定と音声連携</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:860px;padding:40px 20px 70px;background:#f4f7f8;color:#253451;font:16px/1.85 "Yu Gothic UI",Meiryo,sans-serif}
+header{padding:8px 12px 22px}header strong{letter-spacing:.13em;color:#176f67}h1{font-size:clamp(25px,4vw,36px);margin:.25em 0}
+h2{margin:0 0 8px;font-size:21px;color:#12574f}h3{font-size:17px;margin:16px 0 0}
+a{color:#136b65;text-underline-offset:.22em}nav a{display:inline-block;margin-right:20px}
+section{background:white;padding:23px 28px;margin:0 0 15px;border-radius:12px;border:1px solid #dce6e8}
+li{margin:.35em 0}ol,ul{padding-left:1.4em}p{margin:9px 0}aside{background:#eaf5f2;padding:12px 18px;border-radius:7px}
+code{overflow-wrap:anywhere}footer{padding:15px;color:#52627a;font-size:.9rem}
+</style><img style="width:100%;border-radius:15px" alt="ぷちとも · PuchiTomo" src="assets/banner.jpeg"><p><a href="legal/ja.html">利用規約・プライバシー・クレジット</a>　·　Qt / PySide6 (LGPLv3)　·　FFmpeg (LGPL 2.1+)</p>
+<header><strong>ぷちとも　/　WINDOWS　・　1.0.0</strong><h1>好きなキャラと話し始める</h1>
+<p>まずは文字で一往復。声や見た目は、あとでキャラを右クリックして変更できます。</p>
+<nav><a href="#chat">ChatGPT</a><a href="#voice">VOICEVOX</a><a href="#aq">ゆっくりボイス</a><a href="#sheet">キャラ作成</a><a href="#test">確認リスト</a></nav></header>
+<section id="chat"><h2>01　最初の会話</h2>
+<ol><li>Windows 10 / 11 の64ビットPCでセットアップを実行します。初回はずんだもんが選ばれています。看板キャラ「ぷちねこ」は日本語でも英語でも選べます。日本語版の初期音声は VOICEVOX:雨晴はう です。</li>
+<li>ChatGPTのデスクトップアプリは不要です。会話にはCodex CLIとChatGPTアカウントが必要です。設定済みなら「接続確認」で利用枠を確認します。</li>
+<li>初めての方は「アカウント作成」から<a href="https://chatgpt.com/">ChatGPT公式サイト</a>で新規登録します。アカウントをお持ちならこの手順は省略できます。</li>
+<li>Codex CLIがないときは「Codex CLIを導入」を押してWinGetで追加します。次に「ChatGPTでログイン」を押し、ブラウザでCodexへの接続を許可してください。認証後に自動で確認します。パスワードはぷちともに入力しません。</li>
+<li>「接続確認済み」とモデル名が出たら「このキャラで始める」。入力欄に「こんにちは」と書いて送ります。音声は後から設定できます。</li></ol>
+<aside>困ったら右クリック → 接続ガイド。導入を確認できない場合は一度ぷちともを終了して開き直してください。Windowsの「アプリ インストーラー」を更新するか、<a href="https://developers.openai.com/codex/cli/">公式のCLI案内</a>から導入し、ぷちともを開き直してください。再接続は設定 → システムから。利用枠を確認できない場合や使い切った場合は送信を停止します。前回のモデルやプランが変わった場合は「新しいチャット」で開始してください。</aside><p>「適用できる更新はありません」（0x8A15002B）の場合は「接続確認」を試します。CLIが見つからなければ次の場所にあるCLIの導入状態を確認してください。<code>%LOCALAPPDATA%\Microsoft\WinGet\Packages</code> の OpenAI.Codex_… フォルダー内にある <code>codex-x86_64-pc-windows-msvc.exe</code> があるか確認してください。導入に失敗した場合は「診断ログ」に最後のWinGetの出力が残ります。ユーザー名などの個人情報が含まれる場合があります。</p>
+<p>会話文と人格設定などはCodex経由で送信します。利用できるモデルや利用枠はアカウントによって変わります。画像の組み立てや音声の試聴にはGPTを使いません。</p></section>
+<h2>操作バーとショートカット</h2>
+<p>キャラを右クリックし「Live・チャットバーを隠す」を選ぶと、Live・閉じるボタンと入力欄をまとめて隠せます。「Live・チャットバーを表示」で元に戻ります。表示設定は次回起動時にも残ります。</p>
+<p>Live中は、バーを隠しても音声入力が続きます。右クリックの「マイクをミュート」でぷちともへの音声入力を一時停止し、同じ場所から解除します。Chromeのマイク画面は開いたままにしてください。PC全体のマイクや読み上げには影響しません。会話を終えるときは「Liveを停止」を選びます。</p>
+<p>設定 → ショートカットで好きな操作にキーを割り当て、保存します。初期状態はすべて未割り当てです。他のアプリを使っている間も有効です。</p>
+<p>設定 → 一般 → 言語を変更して保存すると再起動します。英語の読み上げは「音声出力」のKokoroを選んで初回だけダウンロードします。ぷちともをアンインストールしても、Codex CLIとVOICEVOXは残ります。</p>
+<section id="voice"><h2>02　VOICEVOXをつなぐ</h2>
+<ol><li><a href="https://voicevox.hiroshiba.jp/">VOICEVOX公式サイト</a>からWindows版を別途導入し、一度VOICEVOXを起動してください。初回の確認画面を済ませます。</li>
+<li>キャラを右クリック → 接続ガイド → 「起動・接続確認」。接続後に「チャット・Liveの返事を読み上げる」を確認して保存します。起動済みならそのまま利用します。接続先と話者数が表示されます。標準設定ではVOICEVOXが記録するPC内の接続先と <code>127.0.0.1:50021</code> を確認します。0.26系のストリーミング対応音声も使用できます。</li>
+<li>次回から自動で起動したい場合は「ぷちとも起動時にVOICEVOXのエンジンを裏で起動する」にチェック。自動検出できない場合は「VOICEVOXの場所」でご自身が導入した <b>VOICEVOX.exe</b> を指定してください。エンジンだけ使う場合は、そのインストール先の <code>vv-engine\run.exe</code> を選べます。他のアプリも利用できるため、ぷちともを閉じてもエンジンは停止しません。音声なしでも文字で会話できます。場所の指定は全キャラ共通です。</li>
+<li>右クリック → 設定 → 音声出力。音声エンジンを「VOICEVOX・ローカルサーバー」にし、「声を選ぶ」。声を選んで「試聴」で確認します。</li>
+<li>「文字チャットの返答も読み上げる」や「Liveで音声を読み上げる」にチェックして保存。変更した声はキャラごとに保存します。声を使わないときは両方のチェックを外します。</li></ol>
+<p>初期音声は VOICEVOX:ずんだもん、VOICEVOX:四国めたん、VOICEVOX:春日部つむぎ、VOICEVOX:雨晴はう のノーマルです。英語に切り替えると、三毛猫の Maple、犬の Toby、うさぎの Daisy、モンスターの Pip が選べます。自分で登録したキャラは両方の言語で使えます。該当する話者が見つからないときは、一覧から利用可能な話者を選んでください。</p>
+<p>音声認識のためにマイク音声がブラウザの外部サービスへ送られる場合があります。操作バーを隠してもLiveは停止しません。右クリックからLiveを停止してください。Liveの音声入力にはChromeとマイクの許可が必要です。設定 → 音声入力で既定のマイクか使用する機器を選び、マイクテストを開始します。Chromeで「マイクを開始」を押し、認識した文字を確認してください。読み上げだけならマイクは不要です。</p></section>
+<section id="aq"><h2>03　ゆっくりボイスに切り替える</h2>
+<p>すでにAquesTalk対応版のSofTalkをお持ちの方向けです。ぷちともはSofTalkを通じて合成します。<a href="https://forest.watch.impress.co.jp/docs/news/1427701.html">AquesTalk非対応の版</a>、単体のDLL、AquesTalkPlayerはこの連携では使用できません。</p>
+<ol><li>SofTalk.exe と付属の <code>dll</code> フォルダーを一緒に保管し、起動中のSofTalkを終了します。ぷちともの中にコピーする必要はありません。</li>
+<li>右クリック → 設定 → 音声出力 → 「ゆっくりボイス」を選び「AquesTalk対応の SofTalk.exe を指定」。この場所はほかのキャラでも利用できます。</li>
+<li>声の種類、音程、速度を選び、試聴します。設定例は <b>AquesTalk 女性02・音程150・速度80</b>。読み上げにチェックして保存してください。ファイルが見つからない場合は、選択した声のライブラリと対応版の有無を確認してください。</li></ol>
+<p>外部ソフトの導入前にそれぞれの利用条件を確認してください。<a href="https://voicevox.hiroshiba.jp/term/">VOICEVOX利用規約</a>　<a href="https://www.a-quest.com/">アクエスト</a></p></section>
+<section id="sheet"><h2>04　立ち絵からキャラを追加する</h2>
+<ol><li>キャラを右クリック → キャラクター作成。向きを選び、プロンプトをコピーします。</li>
+<li>Geminiの新しいチャットに、自分で利用できる立ち絵1枚を添付。同じメッセージに指示を貼って生成し、画像ファイルを保存します。</li>
+<li>推奨は4頭身までです。通常・全身Base・つままれの3体が足先まで収まり、目の欄に眉が混ざっていないか確認します。眉が混ざっていたら、次の画面で瞬きと眠い表情のときに眉が二重に見えないか確認してください。</li>
+<li>「キャラクター作成」に画像をドロップします。顔の位置や各表情を確認して「保存」を押します。</li>
+<li>ぷちとも用PNGが登録画面に表示されます。名前と表情を確認して「登録」。PNGだけ残すなら「キャンセル」を選びます。</li>
+<li>設定 → キャラクターで選び、「切り替え」を押します。「画面の左右で反転」をオンにすると、左右それぞれの見た目を確認できます。「左右を入れ替え」で元絵を表示する側を変更できます。オフにすると元絵の向きで固定します。向きは「保存」または「切り替え」でキャラクターごとに保存されます。人格のひな形は反映後も編集できます。</li></ol>
+<aside>透明PNGはまずキャラクター作成で確認します。②に口が残る、装飾が二重になるなどの場合は再生成してください。ぷちとも用PNGを画像編集ソフトで再保存すると配置データが消える場合があります。元の生成画像も取っておいてください。</aside></section>
+<section id="test"><h2>05　別PCでの確認リスト</h2>
+<div><label><input type="checkbox"> 初回起動で4体を選べた。文字だけで一往復できた。</label></div>
+<div><label><input type="checkbox"> 音声を試聴し、読み上げの口パクと字幕を確認した。</label></div>
+<div><label><input type="checkbox"> ドラッグ、表情の復帰、画面左右での春日部つむぎの向きを確認した。</label></div>
+<div><label><input type="checkbox"> 立ち絵から5体目を作り、設定した声で会話できた。</label></div>
+<div><label><input type="checkbox"> 終了して再起動し、声・キャラ・チャット履歴が残っていた。</label></div>
+<div><label><input type="checkbox"> VOICEVOXを停止しても文字チャットを続けられた。</label></div>
+</section>
+<footer>新規インストール時の保存場所は <code>%LOCALAPPDATA%\Programs\PuchiTomo</code>。プレビュー版からの更新時は従来の場所を使います。会話履歴は runs、画像と人格は characters、設定は config.json と connections.json にあります。バックアップはぷちともを終了してから行います。アンインストール後もこれらのデータは残ります。インストール済みフォルダーには個人情報が含まれるため共有しないでください。</footer></html>

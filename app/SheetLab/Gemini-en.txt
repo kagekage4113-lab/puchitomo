@@ -1,0 +1,26 @@
+Create ONE actual transparent RGBA PNG sprite sheet for PuchiTomo, 2816 × 1408 px. Use the attached artwork for identity, style, colors, asymmetry and clothing. Redraw the pose as a relaxed standing desktop companion about 2.5 heads tall. Keep animals and nonhuman characters true to their species. No text, frames, watermarks, shadows or colored background. All empty pixels must have alpha 0, including gaps within the silhouette. Do not draw a checkerboard.
+
+Orientation
+{direction}
+
+Use an invisible grid with 4 columns and 2 rows of equal squares (704 px each). Keep every item entirely inside its own square, with clear margins on all four sides including ears, hats, shoes and tails. Shrink to fit. Do not draw grid lines.
+
+Top row from left to right
+1. Finished reference. One full body with the character's natural relaxed expression, a slight smile if appropriate, eyes open and mouth closed. Keep both eyes visible. Arms relaxed and clear of the face.
+2. Duplicate 1 in exactly the same pose, size, position and orientation. Remove BOTH eyes, lashes, eyelid creases, eyebrows and the entire mouth including any lip line. Fill the resulting face with skin or fur. Keep the nose, muzzle, cheeks and blush, glasses, all hair and fixed clothing details. Remove only the independently moving objects assigned to cells 3 or 4. Complete the surface behind anything removed.
+3. Optional back layer, behind the body, e.g. an independent tail or large hanging back ribbon. One moving object at most. Otherwise leave fully transparent.
+4. Optional front layer, over the body, e.g. a freely hanging tie or floating companion. One moving object at most. Otherwise leave fully transparent.
+Keep objects at their exact original size and coordinates relative to the cell. Never duplicate a moving object on 2. Prefer a clearly separate floating object. Keep hair, braids, glasses, trim and attached clothing on 2. If unsure, keep it on 2 and leave 3 and 4 empty. Stacking 3, 2, face parts and 4 must reproduce 1.
+
+Bottom row from left to right
+Subdivide EACH of cells 5, 6 and 7 into its own invisible 3 × 3 grid. Center the parts in each mini-cell. Use these six expressions in the same order across all three grids.
+Top mini-row: natural, joyful, angry.
+Middle mini-row: sad, surprised (round open eyes, high brows, tiny pursed mouth), sleepy.
+Bottom mini-row: only the first mini-cell of 5 and 6 is used. All other mini-cells here are completely transparent.
+
+5. Eyes only. Six pairs plus one naturally closed blink pair at bottom left. Include whites, irises, pupils, highlights and lashes. Include a fine upper eyelid crease only on open eyes if present in 1. No brows, glasses, skin, cheek blush, tears or facial patches. Joy uses two closed upward arcs. Match 1 for colors including different left/right irises, perspective, eye spacing and fine outlines. Vary lids without changing the scale.
+6. Mouth only. Six closed mouths plus a small open talking mouth at bottom left. No nose, muzzle, whiskers, chin, surrounding skin or fur, even for rabbits, dogs, cats or monsters. When the nose connects to the smile, keep everything above the fork on 2 only. Check all seven mouths for a second nose.
+7. Eyebrows only. Six pairs; leave the last row empty. Copy the exact brow thickness and color relative to eye width in 1. Do not thicken thin lines for visibility.
+8. One complete full-body grabbed pose with eyes, brows, mouth and accessories, facing the same way as 1. The back collar stretches into a tall triangular peak at the top center with a margin of 6%, clearly above the ears and hat. Folds converge to this single point. Body leans forward with limbs dangling. For animals without clothing, raise a small fold of fur at the nape where the back begins. Never pull the head, ears, hair or horns. No external hand, fingers, clip, string, or pointer. Keep all feet and the peak inside cell 8.
+
+Check orientation, margins, mouth absence on 2, no duplicated layers, separate eyes and brows, and transparent empty cells before returning the PNG.

@@ -1,0 +1,40 @@
+{
+  "id": "d471992704265739a8b0143a36a8f7c1",
+  "name": "Daisy",
+  "config": {
+    "sprite": "characters/d471992704265739a8b0143a36a8f7c1/daisy.png",
+    "size": 240,
+    "emotion_assets": {},
+    "overlay": {
+      "font_size": 14,
+      "font_family": "",
+      "text_color": "#392f3d",
+      "bg_color": "#fffafd",
+      "bg_opacity": 96,
+      "border_color": "#ad7d91",
+      "corner_radius": 13,
+      "bold": false,
+      "type_interval_ms": 25
+    },
+    "tts": {
+      "engine": "kokoro",
+      "kokoro_voice": "bf_emma",
+      "kokoro_speed": 1.0,
+      "volume": 0.8,
+      "voice_language": "en"
+    }
+  },
+  "conversation": {
+    "mock": false,
+    "directory": "runs/companion-daisy",
+    "model": "auto",
+    "effort": "auto-min",
+    "context_mode": "initial_only",
+    "character": "characters/d471992704265739a8b0143a36a8f7c1/persona.json",
+    "context": "characters/d471992704265739a8b0143a36a8f7c1/context.txt"
+  },
+  "credits": {
+    "author": "PuchiTomo character art",
+    "license": "Kokoro · bf_emma · See Terms & credits"
+  }
+}

@@ -1,0 +1,10 @@
+﻿PuchiTomo 1.0.0   |   OmebuAILab
+Original code is MIT licensed. Artwork, characters, voices and third-party libraries have separate terms.
+
+Chat uses Codex CLI and a ChatGPT account. The ChatGPT desktop app is not required. Open Connection setup to create an account or sign in. For English speech, download Kokoro in Connection setup. Messages and persona settings go to the connected service and count toward your usage. AI responses can be wrong.
+Live and microphone tests may send audio to the browser's speech service. Obtain consent from people nearby. Stop Live or the test when finished.
+CLI installation is optional. CLI, VOICEVOX, chat history, preferences, characters and downloaded voice files may remain after uninstalling.
+
+Uses Qt, PySide6 and Shiboken6 under LGPLv3 and FFmpeg under LGPL 2.1 or later. Find license texts, replacement instructions and source information under Terms, privacy and credits in the Start menu.
+
+VOICEVOX:ずんだもん　VOICEVOX:四国めたん　VOICEVOX:春日部つむぎ　VOICEVOX:雨晴はう

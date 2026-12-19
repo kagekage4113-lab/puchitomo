@@ -1,0 +1,40 @@
+{
+  "id": "6cc4fd300b4c5735855b414a8916389c",
+  "name": "Maple",
+  "config": {
+    "sprite": "characters/6cc4fd300b4c5735855b414a8916389c/maple.png",
+    "size": 240,
+    "emotion_assets": {},
+    "overlay": {
+      "font_size": 14,
+      "font_family": "",
+      "text_color": "#392f3d",
+      "bg_color": "#fffafd",
+      "bg_opacity": 96,
+      "border_color": "#ad7d91",
+      "corner_radius": 13,
+      "bold": false,
+      "type_interval_ms": 25
+    },
+    "tts": {
+      "engine": "kokoro",
+      "kokoro_voice": "af_heart",
+      "kokoro_speed": 1.0,
+      "volume": 0.8,
+      "voice_language": "en"
+    }
+  },
+  "conversation": {
+    "mock": false,
+    "directory": "runs/companion-maple",
+    "model": "auto",
+    "effort": "auto-min",
+    "context_mode": "initial_only",
+    "character": "characters/6cc4fd300b4c5735855b414a8916389c/persona.json",
+    "context": "characters/6cc4fd300b4c5735855b414a8916389c/context.txt"
+  },
+  "credits": {
+    "author": "PuchiTomo character art",
+    "license": "Kokoro · af_heart · See Terms & credits"
+  }
+}

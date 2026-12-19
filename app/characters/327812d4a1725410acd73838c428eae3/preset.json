@@ -1,0 +1,50 @@
+{
+  "id": "327812d4a1725410acd73838c428eae3",
+  "name": "ぷちねこ",
+  "config": {
+    "sprite": "characters/327812d4a1725410acd73838c428eae3/puchi.png",
+    "size": 240,
+    "emotion_assets": {},
+    "overlay": {
+      "font_size": 14,
+      "font_family": "",
+      "text_color": "#392f3d",
+      "bg_color": "#fffafd",
+      "bg_opacity": 96,
+      "border_color": "#ad7d91",
+      "corner_radius": 13,
+      "bold": false,
+      "type_interval_ms": 25
+    },
+    "tts": {
+      "engine": "local",
+      "local_url": "http://127.0.0.1:50021",
+      "voicevox_url": "http://127.0.0.1:50021",
+      "style_id": 10,
+      "style_label": "雨晴はう（ノーマル）",
+      "voice_params": {
+        "speedScale": 1.0,
+        "pitchScale": 0.0,
+        "intonationScale": 1.0,
+        "volumeScale": 1.0
+      },
+      "timeout_seconds": 60,
+      "volume": 0.8,
+      "voice_language": "ja"
+    }
+  },
+  "conversation": {
+    "mock": false,
+    "directory": "runs/puchi-ja",
+    "model": "auto",
+    "effort": "auto-min",
+    "context_mode": "initial_only",
+    "character": "characters/327812d4a1725410acd73838c428eae3/persona.json",
+    "context": "characters/327812d4a1725410acd73838c428eae3/context.txt"
+  },
+  "credits": {
+    "author": "ぷちとも 看板キャラクター",
+    "license": "VOICEVOX:雨晴はう ｜ 利用条件は「規約・クレジット」を参照"
+  },
+  "host_name_v2": true
+}

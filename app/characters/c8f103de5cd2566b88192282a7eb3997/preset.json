@@ -1,0 +1,49 @@
+{
+  "id": "c8f103de5cd2566b88192282a7eb3997",
+  "name": "春日部つむぎ",
+  "config": {
+    "sprite": "characters/c8f103de5cd2566b88192282a7eb3997/tsumugi.png",
+    "size": 240,
+    "emotion_assets": {},
+    "overlay": {
+      "font_size": 14,
+      "font_family": "",
+      "text_color": "#392f3d",
+      "bg_color": "#fffafd",
+      "bg_opacity": 96,
+      "border_color": "#ad7d91",
+      "corner_radius": 13,
+      "bold": false,
+      "type_interval_ms": 25
+    },
+    "tts": {
+      "engine": "local",
+      "local_url": "http://127.0.0.1:50021",
+      "voicevox_url": "http://127.0.0.1:50021",
+      "style_id": 8,
+      "style_label": "春日部つむぎ（ノーマル）",
+      "voice_params": {
+        "speedScale": 1.0,
+        "pitchScale": 0.0,
+        "intonationScale": 1.0,
+        "volumeScale": 1.0
+      },
+      "timeout_seconds": 60,
+      "volume": 0.8,
+      "voice_language": "ja"
+    }
+  },
+  "conversation": {
+    "mock": false,
+    "directory": "runs/companion-tsumugi",
+    "model": "auto",
+    "effort": "auto-min",
+    "context_mode": "initial_only",
+    "character": "characters/c8f103de5cd2566b88192282a7eb3997/persona.json",
+    "context": "characters/c8f103de5cd2566b88192282a7eb3997/context.txt"
+  },
+  "credits": {
+    "author": "非公式の二次創作",
+    "license": "VOICEVOX:春日部つむぎ ｜ 利用条件は「規約・クレジット」を参照"
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "id": "420db74b4ced5c89b84b70461e8501a5",
+  "name": "四国めたん",
+  "config": {
+    "sprite": "characters/420db74b4ced5c89b84b70461e8501a5/metan.png",
+    "size": 240,
+    "emotion_assets": {},
+    "overlay": {
+      "font_size": 14,
+      "font_family": "",
+      "text_color": "#392f3d",
+      "bg_color": "#fffafd",
+      "bg_opacity": 96,
+      "border_color": "#ad7d91",
+      "corner_radius": 13,
+      "bold": false,
+      "type_interval_ms": 25
+    },
+    "tts": {
+      "engine": "local",
+      "local_url": "http://127.0.0.1:50021",
+      "voicevox_url": "http://127.0.0.1:50021",
+      "style_id": 2,
+      "style_label": "四国めたん（ノーマル）",
+      "voice_params": {
+        "speedScale": 1.0,
+        "pitchScale": 0.0,
+        "intonationScale": 1.0,
+        "volumeScale": 1.0
+      },
+      "timeout_seconds": 60,
+      "volume": 0.8,
+      "voice_language": "ja"
+    }
+  },
+  "conversation": {
+    "mock": false,
+    "directory": "runs/companion-metan",
+    "model": "auto",
+    "effort": "auto-min",
+    "context_mode": "initial_only",
+    "character": "characters/420db74b4ced5c89b84b70461e8501a5/persona.json",
+    "context": "characters/420db74b4ced5c89b84b70461e8501a5/context.txt"
+  },
+  "credits": {
+    "author": "非公式の二次創作",
+    "license": "VOICEVOX:四国めたん ｜ 利用条件は「規約・クレジット」を参照"
+  }
+}

@@ -1,0 +1,96 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PuchiTomo Live · Mic</title>
+<style>*{box-sizing:border-box}body{font:15px system-ui;background:#f8f3f6;color:#392e36;max-width:450px;margin:22px auto;padding:16px}h1{font-size:22px;margin:0 0 14px}.card{background:white;border-radius:16px;padding:18px;margin:12px 0;box-shadow:0 3px 14px #57354814}.state{display:flex;gap:12px;align-items:center}.lamp{width:20px;height:20px;border-radius:50%;background:#929099;flex:none}.lamp[data-state=listening]{background:#21a36d;box-shadow:0 0 0 6px #21a36d22}.lamp[data-state=starting],.lamp[data-state=paused]{background:#e5a32d}.lamp[data-state=error]{background:#d34b52}.lamp[data-state=waiting]{background:#ca8749}#status{font-size:17px;font-weight:bold}#detail{color:#70616a;min-height:24px;margin-top:10px}button{padding:12px 16px;border:0;border-radius:8px;background:#873c55;color:white;margin:4px;font:inherit}button:disabled{opacity:.45}#stop{background:#6a6470}#result{white-space:pre-wrap;overflow-wrap:anywhere;min-height:38px;margin-bottom:0}small{color:#736571;line-height:1.5}</style></head><body>
+<h1>PuchiTomo · Live microphone</h1><div class="card"><div class="state"><span id="lamp" class="lamp"></span><span id="status">Connecting to PuchiTomo…</span></div><div id="detail"></div></div>
+<div class="card"><div id="device"></div><button id="start" disabled>🎙 Start mic</button><button id="stop" disabled>■ Stop mic</button><p id="result"></p></div>
+<small>The browser may send audio to an online speech recognition service. Allow microphone access in Chrome and keep this page open. Stopping Live in PuchiTomo stops recognition.</small>
+<script>
+const key=new URLSearchParams(location.search).get('key');
+const client=globalThis.crypto?.randomUUID?.()||String(Date.now())+'-'+Math.random();
+const url=p=>p+'?key='+encodeURIComponent(key);
+const statusEl=document.querySelector('#status'),detailEl=document.querySelector('#detail'),lamp=document.querySelector('#lamp'),result=document.querySelector('#result'),startBtn=document.querySelector('#start'),stopBtn=document.querySelector('#stop');
+const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;
+const rec=Speech?new Speech():null;
+let muted=false, muteVersion=0, active=false, accepting=false, testMode=false, epoch=-1, armed=false, running=false, starting=false, audio=false, posting=false, fatal='', retryAt=0, connected=false, owned=false, mic='waiting',detail='',lastPreview=0;
+const names={waiting:'Waiting to start',starting:'Waiting for permission',listening:'Listening',paused:'Waiting for reply',stopped:'Stopped',error:'Microphone error'};
+function normalizeTranscript(text){return text.trim().replace(/(?<=[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff々〆〇、。！？])[ \t\u3000]+(?=[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff々〆〇、。！？])/gu,'');}
+function render(s,d=''){mic=s;detail=d;lamp.dataset.state=s;statusEl.textContent=muted&&s==='paused'?'Microphone muted':names[s];detailEl.textContent=d;startBtn.disabled=muted||!rec||!connected||!owned||!active||armed;stopBtn.disabled=!armed;}
+async function report(){try{const r=await fetch(url('/status'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({client,status:mic,detail})});return r.ok;}catch{return false;}}
+let microphone='', capture=null, pending=null;
+function release(stream){
+ if(stream)for(const track of stream.getTracks())track.stop();
+}
+function abort(){
+ if(pending){pending=null;starting=false;}
+ if(rec&&(starting||running)){try{rec.abort()}catch{}}
+ release(capture);capture=null;
+}
+function labelKey(name){
+ return name.normalize('NFKC').toLowerCase().replace(/\s+\([a-f0-9]{4}:[a-f0-9]{4}\)$/,'').replace(/\s+/g,'');
+}
+async function selectedStream(name,request){
+ const major=Number(/Chrome\/(\d+)/.exec(navigator.userAgent)?.[1]||0);
+ if(major<135)throw Error('Update Chrome to select a microphone.');
+ const devices=navigator.mediaDevices;
+ let list=await devices.enumerateDevices();
+ if(request!==pending)return;
+ if(!list.some(d=>d.kind==='audioinput'&&d.label)){
+   // Ask for permission only after Start. The permission stream is never sent to recognition.
+   const probe=await devices.getUserMedia({audio:true});
+   try{list=await devices.enumerateDevices();}finally{release(probe);}
+ }
+ if(request!==pending)return;
+ const matches=list.filter(d=>d.kind==='audioinput'&&d.deviceId&&!['default','communications'].includes(d.deviceId)&&labelKey(d.label)===labelKey(name));
+ if(matches.length!==1)throw Error('Cannot identify the selected mic. Pick another one in Settings → Voice input.');
+ return devices.getUserMedia({audio:{deviceId:{exact:matches[0].deviceId}}});
+}
+async function begin(){
+ if(!rec||!armed||!active||!accepting||posting||running||starting||Date.now()<retryAt)return;
+ starting=true;audio=false;
+ render('starting','Allow microphone access in Chrome.');
+ const request=pending={};
+ try{
+   if(microphone){
+     const stream=await selectedStream(microphone,request);
+     if(request!==pending){release(stream);return;}
+     capture=stream;
+     const track=stream.getAudioTracks()[0];
+     if(!track||track.readyState!=='live')throw Error('Cannot connect to the microphone.');
+     track.onended=()=>{
+       if(stream!==capture)return;
+       armed=false;fatal='Microphone disconnected. Reconnect it.';
+       abort();render('error',fatal);void report();
+     };
+     rec.start(track);
+   }else rec.start();
+   pending=null;
+ }catch(e){
+   if(request!==pending)return;
+   pending=null;starting=false;armed=false;
+   release(capture);capture=null;
+   fatal=e.name==='NotAllowedError'?'Allow microphone access in Chrome.':e.message;
+   render('error',fatal);
+ }
+ void report();
+}
+function sync(){if(!rec)return;if(!active||!armed||!accepting||posting){abort();if(!active)render('stopped','Live is off.');else if(muted)render('paused','Microphone muted in PuchiTomo.');else if(fatal)render('error',fatal);else if(!armed)render('waiting','Press Start mic above.');else render('paused','Listening will resume after the reply.');}else if(running&&audio){render('listening','Speak in English.');}else if(!starting&&!running){begin();}}
+if(rec){
+ rec.lang='en-US';rec.continuous=true;rec.interimResults=true;
+ rec.onstart=()=>{starting=false;running=true;render('starting','Preparing microphone…');if(!active||!armed||!accepting)abort();void report();};
+ rec.onaudiostart=()=>{audio=true;if(active&&armed&&accepting){render('listening','Speak in English.');void report();}else abort();};
+ rec.onaudioend=()=>{audio=false;if(armed&&active&&accepting)render('starting','Restarting…');void report();};
+ rec.onend=()=>{release(capture);capture=null;running=false;starting=false;audio=false;retryAt=Date.now()+700;sync();void report();};
+ rec.onerror=e=>{if(e.error==='aborted')return;const messages={'not-allowed':'Allow microphone access in the address bar.','service-not-allowed':'Speech services are blocked in Chrome.','audio-capture':'Check your Windows microphone settings.','network':'Cannot reach the Chrome speech service.','no-speech':'No speech detected. Retrying…'};if(e.error==='no-speech'){retryAt=Date.now()+700;render('starting',messages[e.error]);}else{armed=false;fatal=(messages[e.error]||e.error);render('error',fatal);}void report();};
+rec.onresult=async e=>{if(!active||!armed||!accepting||posting)return;let final='',interim='';for(let i=e.resultIndex;i<e.results.length;i++){const t=e.results[i][0].transcript;if(e.results[i].isFinal)final+=t;else interim+=t;}final=normalizeTranscript(final);interim=normalizeTranscript(interim);result.textContent=final||interim;if(!final.trim()){if(interim.trim()&&Date.now()-lastPreview>=120){lastPreview=Date.now();void fetch(url('/preview'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({client,epoch,mute_version:muteVersion,text:interim})}).catch(()=>{});}return;}posting=true;if(!testMode){accepting=false;abort();render('paused','Sending transcript…');void report();}try{const r=await fetch(url('/result'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({client,epoch,mute_version:muteVersion,text:final})});if(!r.ok&&r.status!==409)throw Error('Send failed · '+r.status);}catch(e){armed=false;fatal=String(e);render('error',fatal);}finally{posting=false;}};
+}else{fatal='Speech recognition unavailable. Use Google Chrome.';render('error',fatal);}
+startBtn.onclick=()=>{if(!rec||!active||!owned)return;fatal='';armed=true;retryAt=0;begin();sync();void report();};
+stopBtn.onclick=()=>{armed=false;fatal='';abort();render('waiting','Microphone stopped.');void report();};
+window.addEventListener('pagehide',()=>{armed=false;abort();});
+async function poll(){try{const response=await fetch(url('/state'),{cache:'no-store'});if(!response.ok)throw Error('PuchiTomo disconnected');const s=await response.json();connected=true;if(epoch!==s.epoch){armed=false;fatal='';abort();epoch=s.epoch;
+ microphone=s.microphone||'';
+ document.querySelector('#device').textContent='Input · '+(microphone||'Default microphone');}if(muteVersion!==s.mute_version){
+     muteVersion=s.mute_version;
+     if(running||starting||pending){accepting=false;abort();}
+   }
+   muted=!!s.muted;active=s.active;accepting=s.accepting&&!muted&&!posting;testMode=!!s.test_mode;document.title=testMode?'PuchiTomo · Microphone test':'PuchiTomo Live · Mic';owned=await report();if(!owned){armed=false;abort();render('error','Another tab is connected. Close this one.');}else{sync();if(!rec)render('error',fatal);}}catch{connected=false;owned=false;active=false;accepting=false;armed=false;abort();render('error','Disconnected from PuchiTomo.');}finally{setTimeout(poll,500);}}
+poll();
+</script></body></html>
