@@ -18,6 +18,7 @@ from PySide6.QtWidgets import QButtonGroup,QGridLayout,QListWidgetItem,QSlider
 from PySide6.QtWidgets import (QApplication,QDialog,QWidget,QVBoxLayout,QHBoxLayout,QFormLayout,QLabel,QLineEdit,QPlainTextEdit,QPushButton,QComboBox,QDoubleSpinBox,QSpinBox,QCheckBox,QColorDialog,QFontComboBox,QDialogButtonBox,QMessageBox,QFileDialog,QListWidget,QStackedWidget,QScrollArea)
 from PySide6.QtGui import QFont
 from apets_bench.core import read_json,write_json
+from apets_bench.poses import DEFAULT_LEVELS
 from voicevox_tts import PARAMETERS
 from sovits_tts import SoVITSPlayer
 from local_tts import local_address,validate_address,detect_engine,voicevox_config
@@ -136,6 +137,7 @@ class SettingsDialog(QDialog):
         self.topmost=QCheckBox(tr('常に最前面に表示','Always on top')); self.topmost.setChecked(self.original.get('topmost',True)); form.addRow(self.topmost)
         self.open_chat_start=QCheckBox(tr('起動時にチャット入力欄を表示','Open chat on startup')); self.open_chat_start.setChecked(self.original.get('open_chat_on_start',False)); form.addRow(self.open_chat_start)
         self.reaction_time=QSpinBox(); self.reaction_time.setRange(1,120); self.reaction_time.setValue(int(self.original.get('reaction_seconds',50))); form.addRow(tr('吹き出しを閉じる秒数','Hide bubble after (s)'),self.reaction_time)
+        self.reaction_time.setToolTip(tr('吹き出しが消えるまで、返答の表情とポーズを保ちます。','The reply’s expression and pose stay until the bubble closes.'))
         self.idle_minutes=QSpinBox(); self.idle_minutes.setRange(1,120); self.idle_minutes.setValue(max(1,round(int(self.original.get('idle_sleep_seconds',300))/60))); self.idle_minutes.setSuffix(tr(' 分',' min')); form.addRow(tr('眠気表情までの待機時間','Idle time before sleep'),self.idle_minutes); layout.addStretch(); return w
 
     def character_tab(self):
@@ -268,6 +270,9 @@ class SettingsDialog(QDialog):
         try:
             cfg=self.original if pid==current else activate(self.original,self.presets[pid])
             self.preview_art=CharacterArt(self.base,cfg)
+            if pid == current:
+                motion = self.preview_art.motion
+                self.motion_level.setEnabled(bool(motion and len(motion.available()) > 1))
             self.configure_expressions()
             self.refresh_character_preview()
         except (OSError,ValueError,KeyError):
@@ -291,6 +296,8 @@ class SettingsDialog(QDialog):
         if presets != {k:v for k,v in self.presets.items() if 'config' in v}:
             added=presets.keys()-self.presets.keys()
             self.refresh_presets(next(iter(added),self.character_picker.currentData()))
+        elif self.preview_art and self.preview_art.artwork_changed():
+            self.preview_selected_character()
 
     def refresh_presets(self,selected=None):
         self.presets=list_presets(self.base); current=self.original.get('active_character') or 'original'
@@ -365,6 +372,7 @@ class SettingsDialog(QDialog):
         self.natural_only=QCheckBox(tr('表情を変えない（Natural 固定）','Keep a neutral expression'))
         self.natural_only.setToolTip(tr('会話中と待機中の表情を固定します。瞬き・口パク・つままれ動作と声はそのままです。','Blinking, lip sync, dragging and speech stay on.'))
         self.natural_only.toggled.connect(self.idle_minutes.setDisabled)
+        self.natural_only.toggled.connect(self.emotion_level.setDisabled)
         self.natural_only.setChecked(bool(self.original.get('natural_only',False)))
         layout.addWidget(self.natural_only)
         try:
@@ -388,7 +396,7 @@ class SettingsDialog(QDialog):
         advanced.toggled.connect(panel.setVisible)
         layout.addWidget(advanced)
         layout.addWidget(panel)
-        about=QLabel(tr('ぷちとも 1.0.0 · 制作：OmebuAILab<br>ぷちともをアンインストールしても、Codex CLI と VOICEVOX は残ります。<br><a href="https://voicevox.hiroshiba.jp/term/">VOICEVOX 利用規約</a>・各キャラクターの利用規約をご確認ください。','PuchiTomo 1.0.0 · OmebuAILab<br>Uninstalling PuchiTomo leaves Codex CLI and VOICEVOX installed.<br>Check the <a href="https://voicevox.hiroshiba.jp/term/">VOICEVOX terms</a> and each character’s terms.')); about.setOpenExternalLinks(True); about.setWordWrap(True); layout.addWidget(about)
+        about=QLabel(tr('ぷちとも 1.1.0 · 制作：OmebuAILab<br>ぷちともをアンインストールしても、Codex CLI と VOICEVOX は残ります。<br><a href="https://voicevox.hiroshiba.jp/term/">VOICEVOX 利用規約</a>・各キャラクターの利用規約をご確認ください。','PuchiTomo 1.1.0 · OmebuAILab<br>Uninstalling PuchiTomo leaves Codex CLI and VOICEVOX installed.<br>Check the <a href="https://voicevox.hiroshiba.jp/term/">VOICEVOX terms</a> and each character’s terms.')); about.setOpenExternalLinks(True); about.setWordWrap(True); layout.addWidget(about)
         from PySide6.QtCore import QUrl
         from PySide6.QtGui import QDesktopServices
         legal=QPushButton(tr('利用規約・プライバシー・クレジット','Terms, privacy & credits'))
@@ -719,6 +727,22 @@ class SettingsDialog(QDialog):
         apply.clicked.connect(self.apply_persona)
         row.addWidget(apply)
         form.addRow(tr('ひな形','Preset'),row)
+        levels = self.original.get('expression_levels', {})
+        def frequency(key, label):
+            box = QComboBox()
+            for code, title in [('low',tr('小','Low')), ('medium',tr('中','Medium')), ('high',tr('大','High'))]:
+                box.addItem(title, code)
+            value = levels.get(key, DEFAULT_LEVELS[key])
+            box.setCurrentIndex(box.findData(value if value in ('low','medium','high') else DEFAULT_LEVELS[key]))
+            form.addRow(label, box)
+            return box
+        self.emotion_level = frequency('emotion', tr('表情の頻度','Expression frequency'))
+        self.motion_level = frequency('motion', tr('動作の頻度','Gesture frequency'))
+        self.motion_level.setEnabled(False)
+        hint = QLabel(tr('普段の会話で、表情やポーズを変える頻度です。動作は追加ポーズのあるキャラで使えます。',
+                         'How often your companion changes expression or pose in conversation. Gestures require extra poses.'))
+        hint.setWordWrap(True)
+        form.addRow(hint)
         self.name=QLineEdit(self.character.get('character_name','PuchiTomo')); form.addRow(tr('名前','Name'),self.name)
         self.tone=QPlainTextEdit(self.character.get('tone','')); self.tone.setMaximumHeight(70); form.addRow(tr('口調','Tone'),self.tone)
         self.persona=QPlainTextEdit('\n'.join(self.character.get('persona',{}).get('summary',[]))); form.addRow(tr('性格・関係性','Personality'),self.persona)
@@ -778,6 +802,7 @@ class SettingsDialog(QDialog):
             if key.startswith('pet:') and preset_language(self.base,key[4:]) not in (None,LANG):
                 cfg['shortcuts'][key]=value
         cfg['natural_only']=self.natural_only.isChecked()
+        cfg['expression_levels'] = dict(emotion=self.emotion_level.currentData(), motion=self.motion_level.currentData())
         cfg['screen_modes']=dict(self.screen_modes)
         cfg.update(startup_greeting=False,greeting_context=False)
         return cfg,character

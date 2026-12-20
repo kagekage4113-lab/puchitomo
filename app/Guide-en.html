@@ -2,17 +2,21 @@
 <title>PuchiTomo · Getting started</title>
 <style>body{margin:4rem auto;max-width:46rem;padding:0 1.5rem;font:17px/1.6 system-ui;color:#302939;background:#fcfafb}h2,a{color:#873c55}h2{margin-top:2rem}code{overflow-wrap:anywhere}</style><img style="width:100%;border-radius:15px" alt="ぷちとも · PuchiTomo" src="assets/banner.jpeg"><p><a href="legal/en.html">Terms, privacy & credits</a>　·　Qt / PySide6 (LGPLv3)　·　FFmpeg (LGPL 2.1+)</p>
 <h1>Meet your desktop companion</h1>
-<p>PuchiTomo 1.0.0 · Windows x64. Choose Maple the calico cat, Toby the puppy, Daisy the rabbit, Pip the little monster or Puchineko, our cat-eared host. Switch to Japanese in Settings → General for the Japanese voice presets. Custom characters are shared across languages.</p>
+<p>PuchiTomo 1.0.1 · Windows x64. Choose Maple the calico cat, Toby the puppy, Daisy the rabbit, Pip the little monster or Puchineko, our cat-eared host. Switch to Japanese in Settings → General for the Japanese voice presets. Custom characters are shared across languages.</p>
 <h2>Start a conversation</h2>
 <ol><li>Choose a character and select <b>Check connection</b>. No ChatGPT desktop app is needed. New users can select Sign up and choose Sign up at chatgpt.com. Install Codex CLI if missing, then select Sign in to authorize Codex with ChatGPT. Sign in to your ChatGPT account in the browser, then check again. Never enter a password into chat.</li>
 <li>Choose <b>Get started</b>. Right-click the character for Chat, Settings, or Connection setup. Press Enter to send. Your account limits apply. Messages and character instructions go to the chat service.</li>
 <li>Save a language change in Settings → General to restart PuchiTomo. Right-click and choose Hide Live and chat bar. Live stays active. Choose Mute microphone to pause input, then Unmute microphone to resume in the same Chrome tab. Stop Live ends the session.</li></ol>
 <p>Settings → Shortcuts lets you assign system-wide keys while PuchiTomo is running. All start unassigned.</p>
+<h2>Expressions and gestures</h2>
+<p>In Settings → Personality, choose Low, Medium or High separately for expressions (default Medium) and gestures (default Low). These are preferences, not fixed intervals. Expressions work without extra poses. Saving just the frequencies takes effect on the next reply in the same chat.</p>
 <h2>Listen and speak</h2>
 <p>Settings → Voice output → Kokoro. Download once (148 MB from PyPI and GitHub). Choose a voice and try Preview, then enable speech and save. The first sentence may take a few seconds. Synthesis runs locally on the CPU. If a voice fails you can keep typing. For Japanese, install and start <a href="https://voicevox.hiroshiba.jp/">VOICEVOX</a> separately.</p>
 <p>Live opens a Chrome microphone tab. Allow access, select Start mic and leave the tab open. Speech recognition may use the browser provider’s online service. Stop Live to stop listening. Use the microphone test before sending anything to chat.</p>
 <h2>Create a character</h2>
-<p>Right-click and choose Character creator. Add a generated sheet and check the expressions. Use the wheel to zoom and right-drag to pan. Drag a part or move it with the arrow keys (0.5 px, or 1 px with Shift). Save the PNG and enter a name to register it. Cancel keeps the PNG.</p>
+<p><a href="Guide-creator-en.html">Make Puchineko from a single illustration · Illustrated guide and practice sheet</a></p>
+<p>Right-click and choose Create character. Copy the prompt, then attach one illustration and paste the prompt in the same new Gemini chat message. Hover over the result, select Download full size, drag the downloaded file into the creator and check the expressions. Use the wheel to zoom and right-drag to pan. Drag a part or move it with the arrow keys (0.5 px, or 1 px with Shift). Save the PNG and enter a name to register it. Cancel keeps the PNG.</p>
 <p>Switch characters in Settings → Character. Use Mirror across screen halves to preview both sides. Personality presets can be edited after applying.</p>
 <h2>Your data</h2><p>Settings and conversations are stored locally and can remain after removal. Uninstalling PuchiTomo leaves Codex CLI and VOICEVOX installed.</p>
+<p>When you start typing or enable Live, PuchiTomo checks the Codex connection and usage limits. It does not send drafts. If VOICEVOX speech is enabled, it also prepares the selected voice.</p>
 <p>English speech uses <a href="https://huggingface.co/hexgrad/Kokoro-82M">Kokoro-82M</a> (Apache 2.0) and <a href="https://github.com/thewh1teagle/kokoro-onnx">kokoro-onnx</a> (MIT). Check the terms of each voice, library and character before distributing anything.</p></html>

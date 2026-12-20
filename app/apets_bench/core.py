@@ -86,13 +86,13 @@ def validate_response(raw, character):
     return value, issues
 
 
-def make_prompt(session, text, turn_id, extra_keys=()):
+def make_prompt(session, text, turn_id, extra_keys=(), *, fields=('emotion','text','motion')):
     attach = session["context_mode"] == "every_turn" or (turn_id == 1 and not session.get('context_inherited'))
     prefix = ""
     if attach:
         prefix = "以下の人格・会話規則を維持して会話してください。\n" + json.dumps({k:v for k,v in session["character"].items() if k not in ("json_rules","response_example")}, ensure_ascii=False)
         prefix += "\n固定状況:\n" + session["context"] + "\n"
-    keys='/'.join(('emotion','text','motion',*extra_keys))
+    keys='/'.join((*fields,*extra_keys))
     instruction = f"返答は {keys} のキーを持つJSONオブジェクト1個だけ。Markdownや説明は付けない。\n"
     if session["output_mode"] == "codex_file":
         instruction = f"返答JSONを作業ディレクトリの apets-response-{turn_id:04d}.json に保存してください。\n"

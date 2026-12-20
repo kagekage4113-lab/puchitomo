@@ -33,12 +33,21 @@ class Conversation(QObject):
         self.archive_on_close=False
         self.inflight = False
         self.bench=None
+        self.preconnect_requested=False
         self.thread = threading.Thread(target=self.run, daemon=True)
         self.thread.start()
 
-    def send(self, text):
+    def preconnect(self):
+        # The UI never puts draft text on this queue.
+        if self.closing or self.preconnect_requested or self.cfg.get('mock',True) or self.cfg.get('diagnostics'):
+            return
+        self.preconnect_requested=True
+        self.requests.put(('prepare',))
+
+    def send(self, text, *, poses=None, levels=None):
         if not self.closing:
-            self.requests.put(text)
+            self.preconnect_requested=True
+            self.requests.put(('chat', text, poses, dict(levels or {}),time.monotonic()))
 
     def warmup(self, mode):
         if mode not in ('connect','inference'):raise ValueError('Invalid warmup mode')
@@ -48,48 +57,67 @@ class Conversation(QObject):
         self.archive_on_close=self.archive_on_close or archive
         self.closing = True
         self.requests.put(None)
-        if self.inflight and self.rpc and self.rpc.proc.poll() is None:
+        rpc=self.rpc
+        if self.inflight and rpc and rpc.proc.poll() is None:
             active=self.bench.current if self.bench else None
             if active and active.get('external_turn_id'):
-                try:self.rpc.send({'id':999998,'method':'turn/interrupt','params':{'threadId':self.bench.s['external_session_id'],'turnId':active['external_turn_id']}})
+                try:rpc.send({'id':999998,'method':'turn/interrupt','params':{'threadId':self.bench.s['external_session_id'],'turnId':active['external_turn_id']}})
                 except (OSError,ValueError):pass
             self.thread.join(timeout=3)
-            if self.thread.is_alive() and self.rpc.proc.poll() is None:
-                try:self.rpc.proc.terminate()
+            if self.thread.is_alive() and rpc.proc.poll() is None:
+                try:rpc.proc.terminate()
                 except OSError:pass
         self.thread.join(timeout=10)
 
+    def open_connection(self, directory, cfg):
+        if cfg['_mock']:
+            command = [sys.executable,'-X','utf8',str(Path(__file__).parent/'apets_bench'/'mock_server.py')]
+        else:
+            from connections import codex
+            executable = codex()
+            if not executable: raise RuntimeError(tr('右クリック → 接続ガイド → 接続確認で会話の準備をしてください。','Right-click → Connection setup → Check connection.'))
+            command = [executable,'app-server','--listen','stdio://','-c','thread_unload_delay_secs=0']
+        self.rpc = RPC(command,trace_path=directory/'rpc-trace.jsonl' if cfg.get('diagnostics') else None)
+        return Bench(directory,cfg,self.rpc)
+
     def run(self):
         bench = None
+        candidate = prepared = None
         lock = None
         mock = self.cfg.get('mock', True)
         try:
             while True:
                 text = self.requests.get()
                 if text is None or self.closing: break
+                preparing=text[0]=='prepare'
                 warmup=isinstance(text,tuple) and text[0]=='warmup'
+                if not warmup and not preparing:
+                    _, text, poses, levels, submitted_at = text
                 warm_started=time.perf_counter()
                 setup_seconds=0
                 self.inflight=True
                 try:
+                    if preparing and bench is not None:continue
                     if bench is None:
                         cfg = dict(self.cfg, _mock=mock, output_mode='python_save', allow_partial_start=True,
                                    allow_unverified_quota=False, fast_chat=True)
                         directory = (self.base / cfg['directory']).resolve()
-                        directory.mkdir(parents=True, exist_ok=True)
                         cfg['character'] = str((self.base / cfg.get('character','character.json')).resolve())
                         cfg['context'] = str((self.base / cfg.get('context','context.txt')).resolve())
+                        if preparing:
+                            candidate=self.open_connection(directory,cfg)
+                            prepared=candidate.preconnect()
+                            continue
+                        if candidate is not None and self.rpc.proc.poll() is not None:
+                            self.rpc.close()
+                            self.rpc=candidate=prepared=None
+                        directory.mkdir(parents=True, exist_ok=True)
                         if not cfg.get('model'): raise ValueError(tr('config.json の conversation.model を設定してください。','Set conversation.model in config.json.'))
                         lock = Lock(directory); lock.__enter__()
-                        if mock:
-                            command = [sys.executable,'-X','utf8',str(Path(__file__).parent/'apets_bench'/'mock_server.py')]
-                        else:
-                            from connections import codex
-                            executable = codex()
-                            if not executable: raise RuntimeError(tr('右クリック → 接続ガイド → 接続確認で会話の準備をしてください。','Right-click → Connection setup → Check connection.'))
-                            command = [executable,'app-server','--listen','stdio://','-c','thread_unload_delay_secs=0']
-                        self.rpc = RPC(command,trace_path=directory/'rpc-trace.jsonl' if cfg.get('diagnostics') else None)
-                        candidate = Bench(directory,cfg,self.rpc); candidate.setup(); bench = candidate; self.bench=bench
+                        if candidate is None:candidate=self.open_connection(directory,cfg)
+                        candidate.setup(prepared=prepared)
+                        bench = candidate; self.bench=bench
+                        prepared=None
                         bench.stream_callback=self.partial.emit
                         bench.answer_callback=self.answer.emit
                         self.connected.emit({k:bench.s.get(k) for k in ('account_plan','model','effort','mock')})
@@ -111,7 +139,7 @@ class Conversation(QObject):
                             break
                         continue
                     before=bench.turn_count
-                    keep = bench.turn(text,next_greeting=self.cfg.get('prepare_greeting',False))
+                    keep = bench.turn(text,next_greeting=self.cfg.get('prepare_greeting',False),poses=poses,levels=levels,submitted_at=submitted_at)
                     turn=bench.last_turn if bench.turn_count>before else None
                     if not keep:self.closing=True
                     limits=(turn or {}).get('quotas',{}) or bench.quota_snapshot
@@ -122,11 +150,18 @@ class Conversation(QObject):
                     elif turn.get('response_issues'):
                         self.failed.emit(tr('返答を読み取れませんでした。もう一度送信してください。','Could not read the reply. Please send again.'))
                 except Exception as exc:
+                    if preparing:
+                        # A speculative attempt must never discard a queued first message.
+                        if self.rpc:
+                            try:self.rpc.close()
+                            except OSError:pass
+                        self.rpc=candidate=prepared=None
+                        continue
                     self.closing = True; self.failed.emit(str(exc))
                     if warmup:self.warmed.emit({'mode':text[1],'ok':False,'error':str(exc),'elapsed_s':time.perf_counter()-warm_started})
                 finally:
                     self.inflight=False
-                    if not warmup:self.finished.emit()
+                    if not warmup and not preparing:self.finished.emit()
                 if self.closing: break
         finally:
             if bench:

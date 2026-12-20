@@ -29,7 +29,8 @@ class Handler(BaseHTTPRequestHandler):
         requests.append(self.path)
         self.rfile.read(int(self.headers.get('Content-Length','0')))
         assert 'speaker=3' in self.path
-        if self.path.startswith('/audio_query?'):data=b'{}'
+        if self.path=='/initialize_speaker?speaker=3&skip_reinit=true':data=b''
+        elif self.path.startswith('/audio_query?'):data=b'{}'
         elif self.path.startswith('/synthesis?'):
             buf=io.BytesIO()
             with wave.open(buf,'wb') as wav:
@@ -67,6 +68,10 @@ with tempfile.TemporaryDirectory(dir=root/'review') as tmp,ThreadingHTTPServer((
     assert not guide.pending and url in guide.vv.text() and '話者1人' in guide.vv.text() and guide.speak.isChecked()
     guide.reject()
     assert con.available_styles(cfg)[0]['source_url']==url
+    con.prepare_voicevox(cfg).join(5)
+    assert requests[-1]=='/initialize_speaker?speaker=3&skip_reinit=true'
+    assert not any(r.startswith(('/synthesis?', '/audio_query?')) for r in requests)
+    print('PASS VOICEVOX speaker preparation without synthesis')
     for variant in (cfg,dict(cfg,local_url=url)):
         wav,meta=speech.synthesize(variant,'こんにちは','natural')
         assert meta['style_id']==3 and wav.startswith(b'RIFF')

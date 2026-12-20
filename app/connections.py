@@ -134,7 +134,7 @@ def check_chat(login=False):
         if status.returncode:raise RuntimeError(tr('ログインが完了していません。ブラウザを確認して再試行してください。','Sign-in incomplete. Check your browser.'))
     rpc=RPC([exe,'app-server','--listen','stdio://'])
     try:
-        rpc.call('initialize',{'clientInfo':{'name':'apets','title':'PuchiTomo','version':'1.0.0-rc3'}},timeout=18)
+        rpc.call('initialize',{'clientInfo':{'name':'apets','title':'PuchiTomo','version':'1.1.0'}},timeout=18)
         rpc.send({'method':'initialized','params':{}})
         user=rpc.call('account/read',{'refreshToken':False},timeout=12).get('account') or {}
         if user.get('type')!='chatgpt':raise SignInRequired(tr('「ChatGPTでログイン」を選んでください。','Select Sign in.'))
@@ -216,6 +216,26 @@ def autostart(config):
         except Exception as exc:_vv_error=str(exc)
         finally:_vv_done.set()
     _vv_done.clear()
+    worker=threading.Thread(target=run,daemon=True)
+    worker.start()
+    return worker
+
+def prepare_voicevox(tts):
+    """Best effort only. Do not start an engine, send text or delay playback."""
+    def run():
+        from local_tts import detect_engine,voicevox_config
+        from voicevox_tts import probe,resolve_style,request
+        try:
+            if default_voicevox(tts) and not _vv_done.wait(50):return
+            if tts.get('engine')=='local' and detect_engine(tts,probe=True)!='voicevox':return
+            cfg=dict(voicevox_config(tts),timeout_seconds=4)
+            base,styles=probe(cfg)
+            style=resolve_style(cfg,'natural',styles)
+            request(dict(cfg,voicevox_url=base),'/initialize_speaker',
+                    {'speaker':style,'skip_reinit':'true'},post=True)
+        except (OSError,RuntimeError,ValueError,KeyError,TypeError):
+            # Some compatible engines only support query/synthesis.
+            return
     worker=threading.Thread(target=run,daemon=True)
     worker.start()
     return worker

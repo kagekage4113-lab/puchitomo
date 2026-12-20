@@ -85,6 +85,15 @@ class Guide(QDialog):
             h=QHBoxLayout();v.addLayout(h);self.avatar=QLabel();self.avatar.setFixedSize(84,84)
             h.addWidget(self.avatar);h.addWidget(self.pick,1)
             self.pick.currentIndexChanged.connect(self.preview);self.preview()
+            create=QLabel(tr('好きな立ち絵からも作れます。起動後に右クリック → キャラクター作成。','Use your own artwork, too. Right-click → Create character after setup.'))
+            create.setWordWrap(True)
+            create.setObjectName('hint')
+            v.addWidget(create)
+            self.creator_help=QPushButton(tr('ぷちねこの作り方を見る','See how to make Puchineko'))
+            self.creator_help.setAutoDefault(False)
+            self.creator_help.clicked.connect(lambda: QDesktopServices.openUrl(
+                QUrl.fromLocalFile(str(con.ROOT/tr('Guide-creator.html','Guide-creator-en.html')))))
+            v.addWidget(self.creator_help,0,Qt.AlignmentFlag.AlignLeft)
         v=card(tr('01   ChatGPTで会話する','01   Connect to ChatGPT'),tr(
             'ChatGPTアプリは不要です。会話にはChatGPTアカウントと、接続用の「Codex CLI」が必要です。設定済みなら「接続確認」だけで確認できます。',
             'No ChatGPT desktop app needed. Chat requires a ChatGPT account and Codex CLI. Already set up? Select Check connection.'))

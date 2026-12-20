@@ -103,8 +103,15 @@ class SoVITSPlayer(QObject):
         self.ready.connect(self.on_ready); self.generation_error.connect(self.on_generation_error)
         self.serial=0; self.pending=False; self.metrics=None; self.audio_buffer=None; self.play_started=None; self.clearing=False
         self.started=None; self.serial_lock=threading.Lock()
+        self.prepared_voice=None
         self.last_playback_end=None
         self.jobs=deque(); self.audio_queue=deque(); self.generating=False; self.input_done=False; self.current_text=''; self.segment_count=0
+
+    def prepare_voice(self):
+        if self.cfg.get('engine') not in ('local','voicevox') or self.prepared_voice==self.cfg:return
+        from connections import prepare_voicevox
+        self.prepared_voice=dict(self.cfg)
+        prepare_voicevox(self.prepared_voice)
 
     def say(self,text,emotion):
         self.begin_stream(); self.enqueue(text,emotion); self.finish_stream()

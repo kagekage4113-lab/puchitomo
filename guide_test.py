@@ -8,6 +8,7 @@ if len(sys.argv)==1:
         home=Path(temp)
         for d in ['assets','characters','SheetLab','apets_bench']:shutil.copytree(root/'app'/d,home/d)
         for f in (root/'app').glob('*.py'):shutil.copyfile(f,home/f.name)
+        for f in (root/'app').glob('Guide*.html'):shutil.copyfile(f,home/f.name)
         shutil.copyfile(root/'app/config.json',home/'config.json')
         (home/'install-language.txt').write_text('japanese' if lang=='ja' else 'english')
         subprocess.run([sys.executable,'-B',str(Path(__file__).resolve()),lang],cwd=home,check=True,timeout=45)
@@ -37,6 +38,94 @@ g=o.Guide(cfg_path,cfg)
 g.show();app.processEvents()
 assert all(w.isVisible() for w in (g.check_btn,g.account_btn,g.login_btn,g.install_btn))
 g.grab().save(str(root/'review'/(lang+'-initial.png')))
+from PySide6.QtCore import QSettings,QUrl,QMimeData,QPointF,Qt
+from PySide6.QtGui import QDropEvent,QDesktopServices
+from SheetLab.sheetlab import Lab,generation_prompt,SAMPLE
+from SheetLab import library
+opened=[]
+real_open=QDesktopServices.openUrl
+QDesktopServices.openUrl=lambda url: opened.append(url) or True
+g.creator_help.click()
+assert Path(opened[-1].toLocalFile()).is_file()
+prefs=QSettings(str(home/'tutorial.ini'),QSettings.Format.IniFormat)
+lab=Lab(guide_settings=prefs)
+lab.resize(1140,740)
+lab.show()
+walk=lab.guide
+def check_step(i):
+ app.processEvents()
+ assert walk.isVisible() and walk.index==i
+ assert lab.rect().contains(walk.card.geometry()),walk.card.geometry()
+ assert walk.text.height()>=walk.text.heightForWidth(walk.text.width())
+ assert all(b.width()>=b.minimumSizeHint().width() for b in (walk.action,walk.practice,walk.manual,walk.next) if b.isVisible())
+ lab.grab().save(str(root/'review'/f'{lang}-creation-{i}.png'))
+check_step(0)
+assert walk.practice.isVisible()
+assert not walk.mask().contains(lab.copy_button.geometry().center())
+walk.manual.click()
+assert opened[-1]==opened[0]
+for front in [False,True]:
+ walk.direction.setChecked(front)
+ assert lab.front.isChecked()==front and walk.action.text()==lab.copy_button.text()
+ (walk.action if front else lab.copy_button).click()
+ assert app.clipboard().text()==generation_prompt(front)
+ check_step(1)
+ if not front:walk.prev.click()
+walk.action.click()
+assert opened[-1].toString()=='https://gemini.google.com/'
+QDesktopServices.openUrl=real_open
+walk.next.click()
+check_step(2)
+mime=QMimeData()
+mime.setUrls([QUrl.fromLocalFile(str(SAMPLE))])
+drop=QDropEvent(QPointF(90,90),Qt.DropAction.CopyAction,mime,Qt.MouseButton.LeftButton,Qt.KeyboardModifier.NoModifier)
+lab.dropEvent(drop)
+assert drop.isAccepted() and lab.sheet and lab.sheet.facing=='front',lab.notice.text()
+check_step(3)
+walk.next.click()
+check_step(4)
+walk.prev.click()
+walk.action.click()
+app.processEvents()
+assert not walk.isVisible()
+lab.name.setText('ぷちねこ' if lang=='ja' else 'Puchineko')
+lab.rename_sheet(lab.name.text())
+lab.select(1)
+app.processEvents()
+lab.grab().save(str(root/'review'/f'{lang}-creator.png'))
+if lang=='ja':
+ assert lab.sheet.render(1).save(str(root/'review'/'creator-joy.png'))
+from PySide6.QtCore import QTimer
+from PySide6.QtWidgets import QDialogButtonBox
+before_ids=set(ca.list_presets(home))
+def confirm_sample():
+ dialog=app.activeModalWidget()
+ assert isinstance(dialog,library.CharacterCreator)
+ assert dialog.sheet.is_file() and dialog.sheet!=SAMPLE
+ dialog.name.setText('Puchineko test')
+ dialog.slot.setCurrentIndex(1)
+ dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.StandardButton.Save).click()
+QTimer.singleShot(0,confirm_sample)
+lab.export.click()
+after=ca.list_presets(home)
+new_id,=set(after)-before_ids
+assert after[new_id]['name']=='Puchineko test'
+assert ca.activate(cfg,after[new_id])['active_character']==new_id
+lab.help_button.click()
+assert walk.index==walk.ADJUST
+walk.opt_out.setChecked(True)
+walk.finish()
+walk.start(automatic=True)
+assert not walk.isVisible()
+lab.close()
+practice=Lab(guide_settings=prefs)
+practice.show()
+app.processEvents()
+assert not practice.guide.isVisible()
+practice.help_button.click()
+practice.guide.practice.click()
+assert practice.sheet and practice.guide.index==walk.ADJUST
+practice.close()
 g.account_btn.click();assert urls==['https://chatgpt.com/']
 g.check_btn.click()
 for _ in range(20):
@@ -84,4 +173,22 @@ for pid,(before,after,oldintro,newintro) in ca.HOST_NAMES.items():
  rec=con.read_json(folder/'preset.json');rec.pop('host_name_v2');rec['name']='custom';con.write_json(folder/'preset.json',rec)
  ca.upgrade_host_names(home)
  assert con.read_json(folder/'preset.json')['name']=='custom'
-print(lang,'PASS Guide, speech options, name migration')
+print(lang,'PASS Guide, creator, registration, speech options, name migration')
+from settings_ui import SettingsDialog
+host = next(p for p in ca.list_presets(home).values() if p['id'] in ca.HOST_NAMES)
+selected = ca.activate(con.read_json(cfg_path),host)
+settings = SettingsDialog(cfg_path,selected)
+assert settings.motion_level.isEnabled() and settings.emotion_level.isEnabled()
+settings.emotion_level.setCurrentIndex(0)
+settings.motion_level.setCurrentIndex(2)
+settings.nav_group.button(2).click()
+settings.show()
+app.processEvents()
+assert settings.motion_level.isVisible() and settings.emotion_level.isVisible()
+settings.grab().save(str(root/'review'/f'{lang}-personality.png'))
+settings.save()
+saved=con.read_json(cfg_path)
+assert saved['expression_levels']==dict(emotion='low',motion='high')
+assert saved['conversation']==selected['conversation']
+assert ca.list_presets(home)[host['id']]['config']['expression_levels']==saved['expression_levels']
+print(lang,'PASS independent frequency settings, same chat')

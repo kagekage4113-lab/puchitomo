@@ -22,6 +22,9 @@ for lang in ['ja','en']:
     assert not any(s in str(p) for s in ['Private test','個人検証用'])
     for k in ['context','character']:assert (base/p['conversation'][k]).exists()
     art=CharacterArt(base,p['config'])
+    if p['name'] in ('ぷちねこ','Puchineko'):
+        assert art.motion and art.motion.available() == tuple(range(8))
+        assert (base/p['config']['sprite']).read_bytes() == (base/'assets/motion-example.png').read_bytes()
     for mood in [*art.parts.emotions,'grabbed']:
         for blink in [False,True]:
             for talk in [False,True]:

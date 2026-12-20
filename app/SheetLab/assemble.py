@@ -11,6 +11,7 @@ from PIL import Image
 from PySide6.QtCore import QRect, Qt
 from PySide6.QtGui import QImage, QPainter, QPixmap
 from parts_sheet import PartsSheet, offset10
+from SheetLab.motion import read_motion, write_sheet
 if __package__:
     from .alignment import degrid, refine, resolve_overlap, fit_eyes, pair_spacing, pair_geometry
     from . import unified
@@ -561,6 +562,12 @@ class Sheet:
         self.separators=degrid(a) if meta is None else 0
         self.raw=meta is None
         self.notes=[]
+        self.motion = None
+        if meta is not None:
+            try:
+                self.motion = read_motion(self.path)
+            except (OSError, ValueError):
+                self.notes.append(tr('Motionを読み込めません。通常シートで開きました。', 'Motion unavailable. Opened the regular sheet.'))
         second=unified.base_second(a) if self.raw else isinstance(meta,dict) and meta.get('base_column')==2
         self.whole=(second or unified.unified_layout(a)) if self.raw else isinstance(meta,dict) and meta.get('base_mode')=='whole'
         # Keep the fitter's internal order stable. Normalize overspill before
@@ -779,6 +786,6 @@ class Sheet:
             info['base_column']=2
         image.setText(META,json.dumps(info,separators=(',',':')))
         f=QSaveFile(str(path))
-        if not f.open(QIODevice.OpenModeFlag.WriteOnly) or not image.save(f,'PNG') or not f.commit():
+        if not f.open(QIODevice.OpenModeFlag.WriteOnly) or not write_sheet(f,image,self.motion) or not f.commit():
             raise OSError(tr('書き込めません。保存先を確認してください。','Check write permissions.'))
 

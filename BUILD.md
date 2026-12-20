@@ -9,7 +9,7 @@ Windows x64、Python 3.12、PowerShell での手順です。起動に必要な�
 ```powershell
 $env:QT_QPA_PLATFORM = "offscreen"
 New-Item -ItemType Directory -Path review -Force | Out-Null
-foreach ($test in 'check.py','boot.py','guide_test.py','voice_test.py','bridge_test.py') {
+foreach ($test in 'check.py','boot.py','guide_test.py','motion_test.py','dialogue_test.py','library_test.py','voice_test.py','bridge_test.py') {
     .\.venv\Scripts\python.exe -B -X utf8 $test
     if ($LASTEXITCODE) { throw $test }
 }

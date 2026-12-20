@@ -3,21 +3,67 @@ from pathlib import Path
 if not __package__:sys.path.append(str(Path(__file__).resolve().parent.parent))
 from language import tr,EN,LANG,adapt_voice
 """Manage local PuchiTomo registrations from the SheetLab window."""
-import sys
-from pathlib import Path
+import shutil
+from tempfile import TemporaryDirectory
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTemporaryDir
 from PySide6.QtWidgets import (QDialog, QHBoxLayout, QInputDialog, QLabel,
                                QListWidget, QListWidgetItem, QMessageBox,
                                QPushButton, QTabBar, QVBoxLayout)
 
-if not __package__:
-    sys.path.append(str(Path(__file__).resolve().parent.parent))
-
 from apets_bench.core import read_json
 from character_creator import CharacterCreator
 from character_assets import (CharacterArt, list_presets, rename_preset,
-                              resolve, set_preset_removed)
+                              preset_root, resolve, set_preset_removed)
+
+
+class RegisteredSheet:
+    """Keep the editor's source stable across tab switches, undo and repeated updates."""
+    def __init__(self, base, pid):
+        self.base = base
+        self.pid = pid
+        self.target = self.lookup()
+        self.temp = QTemporaryDir()
+        if not self.temp.isValid():
+            raise OSError(self.temp.errorString())
+        self.path = Path(self.temp.path()) / self.target.name
+        self.version = self.signature()
+        shutil.copyfile(self.target, self.path)
+
+    def lookup(self):
+        record = list_presets(self.base).get(self.pid)
+        if not record:
+            raise ValueError(tr('登録が変わりました。キャラ一覧を開き直してください。',
+                                'Registration changed. Reopen the library.'))
+        path = resolve(self.base, record['config']['sprite']).absolute()
+        folder = preset_root(self.base.absolute()) / self.pid
+        if (path.resolve() != path or not path.is_relative_to(folder)
+                or path.suffix.lower() != '.png' or not path.is_file()):
+            raise ValueError(tr('登録フォルダー内のPNGのみ更新できます。','Only PNGs in the character folder can be updated.'))
+        return path
+
+    def signature(self):
+        stat = self.target.stat()
+        return stat.st_ino, stat.st_mtime_ns, stat.st_size
+
+    def save(self, sheet):
+        # Validate a complete replacement before touching the registered image.
+        with TemporaryDirectory(dir=self.target.parent) as tmp:
+            new = Path(tmp) / 'new.png'
+            sheet.save(new)
+            art = CharacterArt(self.base, {'sprite': str(new)})
+            if not art.parts:
+                raise ValueError(tr('シートを確認できません。','Invalid character sheet.'))
+            if sheet.motion and not art.motion:
+                raise ValueError(tr('ポーズを保存できません。','Failed to save poses.'))
+            if self.lookup() != self.target or self.signature() != self.version:
+                raise ValueError(tr('別の画面で画像が更新されました。キャラ一覧から開き直してください。',
+                                    'Artwork changed elsewhere. Reopen it from the library.'))
+            previous = Path(tmp) / 'previous.png'
+            shutil.copyfile(self.target, previous)
+            previous.replace(self.target.with_suffix('.previous.png'))
+            new.replace(self.target)
+            self.version = self.signature()
 
 
 class Library(QDialog):
@@ -34,7 +80,7 @@ class Library(QDialog):
             QTabBar::tab {padding:6px 12px; color:#587184;}
             QTabBar::tab:selected {color:#116c63; border-bottom:2px solid #116c63;}
         """)
-        self.resize(565, 399)
+        self.resize(640, 430)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(18, 16, 18, 16)
         layout.setSpacing(12)
@@ -45,7 +91,9 @@ class Library(QDialog):
         self.tabs.addTab(tr('保存したPNG','Saved PNGs'))
         top.addWidget(self.tabs)
         top.addStretch()
-        self.register = QPushButton(tr('今のシートを保存して登録','Save and register sheet'))
+        editing = lab.sheet is not None and lab.current_path in lab.edits
+        self.register = QPushButton(tr('別キャラとして登録','Register a copy') if editing else
+                                    tr('今のシートを保存して登録','Save and register sheet'))
         self.register.setObjectName('primary')
         self.register.setEnabled(lab.sheet is not None)
         self.register.clicked.connect(self.add_character)
@@ -67,7 +115,8 @@ class Library(QDialog):
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
         actions = QHBoxLayout()
-        self.edit = QPushButton(tr('シートを開く','Open sheet'))
+        self.edit = QPushButton()
+        self.edit.setObjectName('primary')
         self.edit.clicked.connect(self.edit_sheet)
         actions.addWidget(self.edit)
         self.rename = QPushButton(tr('名前変更','Rename'))
@@ -90,6 +139,7 @@ class Library(QDialog):
         self.saved = self.tabs.currentIndex() == 2
         self.items.clear()
         self.edit.setEnabled(False)
+        self.edit.setText(tr('シートを開く','Open sheet') if self.saved else tr('編集する','Edit character'))
         self.edit.setVisible(not self.removed)
         self.rename.setVisible(not self.removed and not self.saved)
         self.rename.setEnabled(False)
@@ -106,7 +156,7 @@ class Library(QDialog):
             else:
                 self.status.setText(tr('「保存」で作ったPNGがここに並びます。','Exported PNGs appear here.'))
             return
-        self.action.setText(tr('登録を復元','Restore') if self.removed else tr('登録を削除…','Remove…'))
+        self.action.setText(tr('復元する','Restore') if self.removed else tr('削除する…','Remove…'))
         try:
             cfg = read_json(self.base / 'config.json')
             self.current = cfg.get('active_character') or 'original'
@@ -122,7 +172,8 @@ class Library(QDialog):
             item.setToolTip(record.get('config', {}).get('sprite', ''))
             self.items.addItem(item)
         if self.ids:
-            self.items.setCurrentRow(0)
+            current = self.lab.edits.get(self.lab.current_path) if self.lab.sheet else None
+            self.items.setCurrentRow(self.ids.index(current.pid) if current and current.pid in self.ids else 0)
         else:
             self.status.setText(tr('削除済みのキャラはありません。','No removed characters.') if self.removed else tr('登録済みのキャラはありません。','No characters registered.'))
 
@@ -166,8 +217,19 @@ class Library(QDialog):
             self.lab.add_sheets([Path(key)])
         else:
             preset=self.presets[key]
-            self.lab.add_sheets([resolve(self.base,preset['config']['sprite'])],preset['name'])
+            edit = self.open_edit(key)
+            if edit is None:
+                try:
+                    edit = RegisteredSheet(self.base, key)
+                except (OSError, ValueError, KeyError) as exc:
+                    QMessageBox.warning(self, tr('編集できません','Cannot edit'), str(exc))
+                    return
+                self.lab.edits[edit.path] = edit
+            self.lab.add_sheets([edit.path],preset['name'])
         self.accept()
+
+    def open_edit(self, pid):
+        return next((e for e in self.lab.edits.values() if e.pid == pid), None)
 
     def rename_character(self):
         pid=self.items.currentItem().data(Qt.ItemDataRole.UserRole)
@@ -179,8 +241,9 @@ class Library(QDialog):
         except (OSError,ValueError) as exc:
             QMessageBox.warning(self,tr('名前を変更できません','Cannot rename'),str(exc))
             return
-        path=resolve(self.base,old['config'].get('sprite',''))
-        if path in self.lab.paths and self.lab.names[path]==old['name']:
+        edit = self.open_edit(pid)
+        if edit:
+            path = edit.path
             i=self.lab.paths.index(path)
             self.lab.names[path]=name.strip()
             if path in self.lab.saved_states:
@@ -192,24 +255,30 @@ class Library(QDialog):
 
     def change_registration(self):
         item = self.items.currentItem()
-        if item is None:
+        if item is None or self.saved or not self.action.isEnabled():
             return
         pid = item.data(Qt.ItemDataRole.UserRole)
+        edit = self.open_edit(pid)
         if not self.removed:
+            discard = edit and self.lab.paths.index(edit.path) in self.lab.dirty
+            warning = tr('\n編集中の変更は破棄されます。','\nUnsaved edits will be discarded.') if discard else ''
             answer = QMessageBox.question(self, tr('キャラの登録を削除','Remove character'),
-                tr(f'「{item.text()}」をPuchiTomoの登録一覧から削除しますか？\n画像と会話履歴は残ります。',f'「{item.text()} — remove this character? Images and chat history will be kept.'),
+                tr(f'「{item.text()}」を削除しますか？\n画像・設定・会話履歴は残り、「削除済み」から復元できます。',
+                   f'Remove {item.text()}? Restore it with its artwork, settings and history from Removed.') + warning,
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
             if answer != QMessageBox.StandardButton.Yes:
                 return
         try:
             set_preset_removed(self.base, pid, not self.removed)
+            if edit and not self.removed:
+                self.lab.close_sheet_at(self.lab.paths.index(edit.path))
         except (OSError, ValueError) as exc:
             QMessageBox.warning(self, tr('登録を変更できません','Cannot update'), str(exc))
         self.reload()
 
     def add_character(self):
         self.accept()
-        self.lab.save()
+        self.lab.save(as_copy=True)
 
 
 def register_sheet(lab,path):

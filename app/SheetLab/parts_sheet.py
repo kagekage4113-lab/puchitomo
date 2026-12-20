@@ -187,10 +187,15 @@ class PartsSheet:
         if self.foreground is None:
             painter.drawPixmap(0, 0, self.body)
         painter.drawPixmap(0, 0, self.head)
+        transform = getattr(self, 'face_transform', None)
+        if transform is not None:
+            painter.setTransform(transform)
         for name, selection in [('eyes', 6 if eyes_closed else index),
                                 ('brows', index), ('mouth', 6 if mouth_open else index)]:
             piece, target = self.details[name][selection]
             painter.drawPixmap(target, piece)
+        if transform is not None:
+            painter.resetTransform()
         if foreground and self.foreground is not None:
             painter.drawPixmap(0, 0, self.foreground)
         painter.end()

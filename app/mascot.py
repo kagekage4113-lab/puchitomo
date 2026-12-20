@@ -17,6 +17,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QTimer, Signal, QUrl, QRect, QPoint, QSize
 from PySide6.QtGui import QDesktopServices, QIcon, QImage, QPixmap, QCursor, QPainter
 from SheetLab.swing import Swing
+from apets_bench.poses import KEYS as POSES
 from PySide6.QtWidgets import QApplication, QLabel, QMenu, QSystemTrayIcon, QVBoxLayout, QWidget, QHBoxLayout, QPushButton, QPlainTextEdit, QLineEdit, QSizePolicy, QFrame, QLayout, QListWidget, QListWidgetItem, QStackedWidget, QMessageBox
 from conversation import Conversation
 from stt_bridge import SpeechBridge
@@ -69,6 +70,15 @@ class MicPanel(QWidget):
         super().closeEvent(event); self.closed.emit()
 
 
+class ChatEntry(QLineEdit):
+    composing = Signal()
+
+    def inputMethodEvent(self,event):
+        # Japanese IMEs can keep a whole sentence in preedit until conversion.
+        if event.preeditString():self.composing.emit()
+        super().inputMethodEvent(event)
+
+
 class Mascot(QWidget):
     speech_received = Signal(str, bool)
     speech_preview = Signal(str, bool)
@@ -85,6 +95,8 @@ class Mascot(QWidget):
         self.current = 'natural'
         self.drag_offset = None
         self.grabbed = False
+        self.reply_pose_return = None
+        self.reply_motion_seen = False
         self.grab_candidate=False
         self.offscreen_since=None
         self.last_visible_screen=None
@@ -128,7 +140,7 @@ class Mascot(QWidget):
         self.chat.setWindowTitle(tr('ぷちとも · チャット履歴','PuchiTomo · Chat history'))
         self.chat.resize(720,560)
         chat_layout = QVBoxLayout(self.chat)
-        self.chat_status = QLabel(self.connection_label+tr('（最初の送信で接続）',' (connects on first message)'))
+        self.chat_status = QLabel(self.connection_label+tr('（入力またはLive開始で接続準備）',' (prepares when typing or starting Live)'))
         self.chat_status.setWordWrap(True)
         self.history = QPlainTextEdit(); self.history.setReadOnly(True)
         chat_layout.addWidget(self.chat_status)
@@ -192,7 +204,6 @@ class Mascot(QWidget):
 
         layout = QVBoxLayout(self)
         layout.setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
-        layout.setContentsMargins(3, 3, 3, 3)
         layout.addWidget(self.sprite)
         shortcuts = QHBoxLayout()
         self.live_btn = QPushButton('● Live',self)
@@ -217,11 +228,13 @@ class Mascot(QWidget):
         self.composer.setSizePolicy(policy)
         self.composer.setStyleSheet('QFrame#composeBar{background:rgba(255,250,253,248);border:1px solid #d7bdc8;border-radius:20px;} QLineEdit{color:#392f3d;background:transparent;border:0;padding:3px;font-size:12px;} QPushButton{background:#873c55;color:white;border:0;border-radius:14px;font-size:17px;font-weight:bold;} QPushButton:disabled{background:#d9ccd1;color:white;}')
         compose=QHBoxLayout(self.composer); compose.setContentsMargins(10,4,5,4); compose.setSpacing(4)
-        self.entry=QLineEdit(self.composer); self.entry.setPlaceholderText(tr(self.character_name+'に話しかける…','Talk to '+self.character_name+'…')); self.entry.setMinimumWidth(0)
+        self.entry=ChatEntry(self.composer); self.entry.setPlaceholderText(tr(self.character_name+'に話しかける…','Talk to '+self.character_name+'…')); self.entry.setMinimumWidth(0)
         self.entry.setSizePolicy(QSizePolicy.Policy.Expanding,QSizePolicy.Policy.Fixed)
         self.send_btn=QPushButton('↑',self.composer); self.send_btn.setFixedSize(28,28); self.send_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus); self.send_btn.setToolTip(tr('送信（Enter）','Send (Enter)'))
         self.entry.returnPressed.connect(self.submit_chat); self.entry.textChanged.connect(self.sync_composer); self.send_btn.clicked.connect(self.submit_chat)
         self.entry.textEdited.connect(self.note_activity)
+        self.entry.textEdited.connect(lambda text: self.prepare_chat() if text.strip() else None)
+        self.entry.composing.connect(self.prepare_chat)
         compose.addWidget(self.entry,1); compose.addWidget(self.send_btn); layout.addWidget(self.composer)
         self.composer.hide(); self.sync_composer()
         self.transcript = QLabel('')
@@ -240,7 +253,6 @@ class Mascot(QWidget):
         self.transcript_timeout=QTimer(self)
         self.transcript_timeout.setSingleShot(True)
         self.transcript_timeout.timeout.connect(self.hide_transcript)
-        self.setFixedWidth(self.size_px + 6)
         self.bubble_timeout = QTimer(self)
         self.bubble_timeout.setSingleShot(True)
         self.bubble_timeout.timeout.connect(self.reset)
@@ -252,7 +264,7 @@ class Mascot(QWidget):
         self.fit_character_window()
         screen = QApplication.primaryScreen()
         self.last_visible_screen=screen.name()
-        self.move(recovery_position(screen.availableGeometry(),self.width(),self.height()))
+        self.move_to_screen_corner(screen)
 
         self.setWindowIcon(QApplication.windowIcon())
         self.keys=GlobalKeys(self.handle_hotkey)
@@ -428,6 +440,11 @@ class Mascot(QWidget):
         if not entry or not entry['character_id']:return
         cfg=copy.deepcopy(self.cfg)
         cfg.update(entry['appearance'])
+        # Older histories have no frequency settings. Use the current character
+        # preferences even when the selected turn predates a preference change.
+        preset = list_presets(self.base).get(entry['character_id'], {})
+        cfg['expression_levels'] = preset.get('config', {}).get('expression_levels',
+                                               entry['appearance'].get('expression_levels', {}))
         adapt_voice(cfg)
         cfg.update(active_character=entry['character_id'],conversation=entry['conversation'],character_credits=entry.get('credits',{}))
         self.change_chat(cfg)
@@ -534,6 +551,8 @@ class Mascot(QWidget):
         self.type_display=''; self.type_target=''; self.bubble.clear(); self.caption.hide()
         self.last_input=''; self.entry.clear()
         self.cfg=cfg; self.art=art; self.frames=art.frames
+        self.reply_pose_return = None
+        self.reply_motion_seen = False
         self.mouth_open = self.eyes_closed = False
         self.blink_timer.stop()
         self.current='natural'; self.grabbed=False; self.unsetCursor(); self.idle_sleep=False
@@ -553,7 +572,7 @@ class Mascot(QWidget):
         self.layout().invalidate(); self.layout().activate()
         new_anchor=self.sprite.mapToGlobal(QPoint(self.sprite.width()//2,self.sprite.height()))
         self.move(self.pos()+anchor-new_anchor)
-        if monitor:native_position.contain_window(int(self.winId()),monitor)
+        if monitor:native_position.contain_window(int(self.winId()),monitor,self.native_padding())
         self.chat_status.setText(tr(f'{self.character_name}に切り替えました。',f'{self.character_name} is now active.'))
         self.sync_composer()
 
@@ -578,6 +597,7 @@ class Mascot(QWidget):
         if accepted and dialog.result_config:
             cfg=dialog.result_config
             self.cfg['shortcuts']=cfg.get('shortcuts',{})
+            self.cfg['expression_levels']=cfg.get('expression_levels',{})
             if cfg.get('language',LANG)!=LANG:
                 self.restart_requested=True
                 self.restart_position=self.pos()
@@ -687,6 +707,12 @@ class Mascot(QWidget):
     def hide_transcript(self):
         self.transcript.hide()
 
+    def prepare_chat(self,source='chat'):
+        if self.mic_test or self.conversation.closing or self.busy or self.speaking:return
+        self.conversation.preconnect()
+        if self.sovits and self.cfg.get('live_tts' if source=='live' else 'chat_tts',True):
+            self.sovits.prepare_voice()
+
     def submit(self,text,source='chat'):
         if self.mic_test or not text or self.busy or self.speaking or self.conversation.closing:
             return False
@@ -697,15 +723,22 @@ class Mascot(QWidget):
         self.note_activity(); self.busy=True; self.begin_reply(source); self.sync_composer()
         self.last_input=text
         self.connection_error=None; self.chat_status.setText(self.connection_label+tr(' · 返答待ち…',' · Waiting…')); self.append_chat(tr('あなた','You'),text)
-        self.update_bridge(); self.conversation.send(text)
+        available = self.art.motion.available() if self.art.motion else (0,)
+        self.update_bridge()
+        self.conversation.send(text, poses=tuple(POSES[i] for i in available),
+                               levels=self.cfg.get('expression_levels'))
         return True
 
     def begin_reply(self,source='chat'):
-        self.type_timer.stop(); self.bubble_timeout.stop(); self.expression_timeout.stop(); self.stream_active=True; self.stream_final=False
+        # A new turn dismisses the old caption and its reaction together.
+        self.reset()
+        self.reply_motion_seen = False
+        self.stream_active=True; self.stream_final=False
         self.stream_item=None; self.stream_full=''; self.stream_queued=0; self.stream_started=False; self.stream_emotion='natural'
         self.reply_tts=bool(not self.mic_test and self.cfg.get('live_tts' if source=='live' else 'chat_tts',True))
         self.stream_start_time=time.perf_counter(); self.stream_audio=bool(self.reply_tts and self.sovits)
-        self.type_target=''; self.type_display=''; self.type_interval=self.text_speed(); self.bubble.clear(); self.caption.hide(); self.position_caption()
+        if self.stream_audio:self.sovits.prepare_voice()
+        self.type_target=''; self.type_display=''; self.type_interval=self.text_speed()
 
     def receive_partial(self,item,part):
         if not self.stream_active or self.stream_final:return
@@ -713,6 +746,7 @@ class Mascot(QWidget):
         if not isinstance(text,str) or not text or emotion not in EMOTIONS:return
         if self.stream_item is None:self.stream_item=item
         if self.stream_item!=item or not text.startswith(self.stream_full):return
+        self.apply_reply_pose(part.get('motion'))
         self.stream_full=text; self.stream_emotion=emotion
         self.update_stream(False)
 
@@ -753,8 +787,7 @@ class Mascot(QWidget):
         self.bubble.setText(self.stream_full)
         self.position_caption()
         self.bubble.repaint(); self.repaint()
-        self.bubble_timeout.start(max(1000,int(self.cfg.get('reaction_seconds',50)*1000)))
-        self.schedule_expression_reset()
+        self.schedule_reaction_end()
 
     def audio_segment_started(self,text,metrics):
         if not self.stream_active or not self.stream_audio:return
@@ -764,6 +797,7 @@ class Mascot(QWidget):
         self.set_type_target(self.type_target+text,interval)
 
     def receive_answer(self, payload):
+        self.apply_reply_pose(payload.get('motion'))
         text=payload.get('text',''); self.append_chat(self.character_name,text)
         if self.stream_active:
             if not text.startswith(self.stream_full[:self.stream_queued]):
@@ -915,6 +949,7 @@ class Mascot(QWidget):
                 self.chat_status.setText(tr(f'マイク接続を開始できません: {exc}',f'Cannot connect microphone · {exc}')); self.open_log(); return
         self.bridge.set_microphone(self.cfg.get('mic_device',''))
         self.live=True; self.mic_test=test_mode; self.live_btn.setText(tr('■ テスト停止','■ Stop test') if test_mode else tr('■ Live停止','■ Stop Live'))
+        if not test_mode:self.prepare_chat('live')
         self.update_bridge()
         if not self.mic_window_opened or self.bridge.mic_snapshot()[0]=='disconnected':self.open_mic_window()
         if test_mode:
@@ -1037,7 +1072,23 @@ class Mascot(QWidget):
         if self.idle_sleep:
             self.idle_sleep=False; self.current='natural'; self.refresh_sprite()
 
+    def refresh_edited_character(self):
+        if self.grabbed or not self.art.artwork_changed():
+            return
+        try:
+            art = CharacterArt(self.base, self.cfg)
+            if art.motion and self.art.pose in art.motion.available():
+                art.set_pose(self.art.pose)
+        except (OSError, ValueError, KeyError):
+            return
+        self.art = art
+        self.frames = art.frames
+        self.refresh_sprite()
+        self.refresh_tray_menu()
+        self.position_caption()
+
     def check_idle(self):
+        self.refresh_edited_character()
         if self.cfg.get('natural_only'): return
         if self.busy or self.speaking or self.grabbed or self.bubble.isVisible() or self.mic_test:
             self.last_activity=time.monotonic(); return
@@ -1045,10 +1096,24 @@ class Mascot(QWidget):
             self.idle_sleep=True; self.current='sleepy'; self.refresh_sprite()
 
     def fit_character_window(self):
+        # A 30° swing can move the farthest pixel by half a tile. Keep this
+        # transparent gutter for the lifetime of the current size. Resizing
+        # a layered HWND during pickup can stretch the previous desktop frame.
+        self.swing_padding = (self.size_px+1)//2 + 2
+        margin = self.swing_padding + 3
         layout = self.layout()
+        layout.setContentsMargins(margin, margin, margin, margin)
         layout.invalidate()
-        self.setFixedHeight(layout.sizeHint().height())
+        self.setFixedSize(self.size_px + 2*margin, layout.sizeHint().height())
         layout.activate()
+
+    def native_padding(self):
+        return round(self.swing_padding * self.devicePixelRatioF())
+
+    def move_to_screen_corner(self, screen):
+        pad = self.swing_padding
+        position = recovery_position(screen.availableGeometry(), self.width()-2*pad, self.height()-2*pad)
+        self.move(position - QPoint(pad, pad))
 
     def position_caption(self):
         bubble = self.bubble
@@ -1080,7 +1145,7 @@ class Mascot(QWidget):
                 width = min(area.width(), max(width, 360))
                 height = min(area.height(), max(1, bubble.heightForWidth(width)))
                 x = avatar.center().x() - width // 2
-                y = self.frameGeometry().bottom() + 7 if above < height else avatar.top() - height - 6
+                y = self.frameGeometry().bottom() - self.swing_padding + 7 if above < height else avatar.top() - height - 6
         x = max(area.left(), min(x, area.right() + 1 - width))
         y = max(area.top(), min(y, area.bottom() + 1 - height))
         bubble.setGeometry(0, 0, width, height)
@@ -1100,11 +1165,19 @@ class Mascot(QWidget):
         self.refresh_sprite()
         self.bubble.setText(text[:300] if isinstance(text, str) else '')
         self.position_caption()
+        self.schedule_reaction_end()
+
+    def schedule_reaction_end(self):
+        # One timeout clears the caption, emotion and temporary pose together.
+        self.expression_timeout.stop()
         self.bubble_timeout.start(max(1000, int(self.cfg.get('reaction_seconds', 50)*1000)))
-        self.schedule_expression_reset()
+        if not self.bubble.text():
+            self.schedule_expression_reset()
 
     def reset(self):
+        self.restore_reply_pose()
         self.type_timer.stop(); self.stream_active=False
+        self.bubble_timeout.stop()
         self.expression_timeout.stop()
         self.last_activity=time.monotonic(); self.idle_sleep=False
         self.current = 'natural'
@@ -1130,16 +1203,22 @@ class Mascot(QWidget):
             return  # Retry next poll in case a writer has not finished yet.
         self.last_files[newest] = stamp
         if isinstance(data, dict):
+            self.restore_reply_pose()
+            self.reply_motion_seen = False
+            self.apply_reply_pose(data.get('motion'))
             self.react(data.get('emotion'), data.get('text'))
         else:
             self.reset()
 
     def resize_mascot(self, amount):
         if self.grabbed: return
+        old_padding = self.swing_padding
         self.size_px = max(96, min(640, self.size_px+amount))
-        self.setFixedWidth(self.size_px+6)
         self.refresh_sprite()
         self.fit_character_window()
+        delta = old_padding - self.swing_padding
+        if delta:
+            self.move(self.pos()+QPoint(delta, delta))
         self.position_caption()
 
     def check_screen_visibility(self):
@@ -1201,15 +1280,15 @@ class Mascot(QWidget):
         self.layout().invalidate(); self.layout().activate()
         monitor=native_position.cursor_monitor(primary) if native_position.AVAILABLE else None
         hwnd=int(self.winId())
-        if monitor and native_position.move_to_corner(hwnd,monitor):
+        if monitor and native_position.move_to_corner(hwnd,monitor,self.native_padding()):
             print(f'PuchiTomo 復帰: Windows work area={native_position.work_area(monitor)} window={native_position.window_rect(hwnd)}',flush=True)
             # DPI changes may resize the HWND after its first move.
             def settle():
                 if self.isVisible() and generation==self.recovery_generation and self.drag_offset is None:
-                    native_position.move_to_corner(int(self.winId()),monitor); self.update()
+                    native_position.move_to_corner(int(self.winId()),monitor,self.native_padding()); self.update()
             QTimer.singleShot(200,settle)
         else:
-            self.move(recovery_position(target.availableGeometry(),self.width(),self.height()))
+            self.move_to_screen_corner(target)
             print(f'PuchiTomo 復帰: {target.name()} {self.frameGeometry().getRect()}',flush=True)
         self.raise_()
         self.sprite.update(); self.update(); self.repaint()
@@ -1224,17 +1303,25 @@ class Mascot(QWidget):
         self.schedule_expression_reset()
 
     def schedule_expression_reset(self):
-        if self.current != 'natural' and self.current in self.art.parts_keys:
+        if self.bubble.text():
+            self.expression_timeout.stop()
+        elif self.reply_pose_return is not None or (self.current != 'natural' and self.current in self.art.parts_keys):
             self.expression_timeout.start(EXPRESSION_HOLD_MS)
         else:
             self.expression_timeout.stop()
 
     def restore_natural_expression(self):
+        if self.bubble.text():
+            return
         if self.grabbed or self.speaking or self.busy:
             self.schedule_expression_reset()
-        elif self.current in self.art.parts_keys and not self.idle_sleep:
+            return
+        changed = self.restore_reply_pose()
+        if self.current in self.art.parts_keys and not self.idle_sleep:
             self.current = 'natural'
             self.last_activity = time.monotonic()
+            changed = True
+        if changed:
             self.refresh_sprite()
 
     def refresh_tray_menu(self):
@@ -1243,12 +1330,50 @@ class Mascot(QWidget):
         if previous is not None:
             previous.deleteLater()
 
+    def apply_reply_pose(self, key):
+        # The same motion arrives with each streamed text fragment and again at completion.
+        if self.reply_motion_seen or not self.art.motion or key not in POSES:
+            return
+        index = POSES.index(key)
+        if index not in self.art.motion.available():
+            return
+        self.reply_motion_seen = True
+        if index and self.art.pose != index:
+            self.reply_pose_return = self.art.pose
+        self.art.set_pose(index)
+
+    def restore_reply_pose(self):
+        index, self.reply_pose_return = self.reply_pose_return, None
+        if index is None or not self.art.motion:
+            return False
+        self.art.set_pose(index if index in self.art.motion.available() else 0)
+        return True
+
+    def select_pose(self, index):
+        self.reply_motion_seen = True
+        self.reply_pose_return = None
+        self.art.set_pose(index)
+        self.refresh_sprite()
+        self.position_caption()
+
     def menu(self,tray=False):
         menu = QMenu(self)
         if self.art.parts and not self.cfg.get('natural_only'):
             expressions = menu.addMenu(tr('表情','Expressions'))
             for emotion, title in zip(self.art.parts.emotions, (tr('通常','Neutral'),tr('喜','Joy'),tr('怒','Anger'),tr('哀','Sad'),tr('驚','Surprise'),tr('眠','Sleepy'))):
                 expressions.addAction(title, lambda checked=False, key=emotion: self.preview_expression(key))
+        if self.art.motion and len(self.art.motion.available()) > 1:
+            from SheetLab.motion import TITLES
+            poses = menu.addMenu(tr('ポーズ', 'Pose'))
+            for i in self.art.motion.available():
+                action = poses.addAction(TITLES[i])
+                action.setCheckable(True)
+                action.setChecked(i == self.art.pose)
+                action.triggered.connect(lambda checked=False, index=i: self.select_pose(index))
+            def sync_poses():
+                for index, item in zip(self.art.motion.available(), poses.actions()):
+                    item.setChecked(index == self.art.pose)
+            poses.aboutToShow.connect(sync_poses)
         bar=menu.addAction(self.controls_label(),self.toggle_controls)
         if tray:self.controls_action=bar
         menu.addAction(tr('チャット','Chat'),self.open_chat)
@@ -1272,34 +1397,60 @@ class Mascot(QWidget):
         return menu
 
     def paintEvent(self,event):
-        super().paintEvent(event)
-        if not self.sprite.drawn_by_parent: return
-        anchor=self.art.grab_offset(self.size_px)
-        point=self.sprite.pos()+anchor
-        if self.sprite.mirrored:
-            point.setX(self.sprite.x()+self.size_px-anchor.x())
         with QPainter(self) as painter:
-            self.swing.paint(painter,self.sprite.pixmap(),point,anchor,self.size_px,self.sprite.mirrored)
+            # Erase the previous pose, including any part outside the label.
+            painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
+            painter.fillRect(event.rect(), Qt.GlobalColor.transparent)
+            if self.sprite.drawn_by_parent:
+                painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+                self.swing.paint(painter, self.sprite.pixmap(), self.sprite.pos()+self.collar_offset(),
+                                 self.art.grab_offset(self.size_px), self.size_px, self.sprite.mirrored)
 
-    def set_grabbed(self, active):
+    def collar_offset(self):
+        anchor = self.art.grab_offset(self.size_px)
+        if self.sprite.mirrored:
+            anchor.setX(self.size_px - anchor.x())
+        return anchor
+
+    def set_grabbed(self, active, cursor=None):
         if self.grabbed==active: return
         self.grabbed=active
         if active: self.setCursor(Qt.CursorShape.ClosedHandCursor)
         else: self.unsetCursor()
-        # A rotated foot can extend beyond the label. Add transparent margins
-        # only while dragging, leaving the normal sprite and controls anchored.
         self.swing.reset()
-        expand=active and 'grabbed' in self.frames and 'grabbed' not in self.art.movies
-        if self.sprite.drawn_by_parent!=expand:
-            origin=self.pos()+self.sprite.pos()
-            pad=(self.size_px+1)//2+2 if expand else 0
-            self.sprite.drawn_by_parent=expand
-            self.layout().setContentsMargins(*([3+pad]*4))
-            self.setFixedWidth(self.size_px+6+2*pad)
-            self.fit_character_window()
-            self.move(origin-self.sprite.pos())
-            self.update()
+        self.sprite.drawn_by_parent = active and 'grabbed' in self.frames and 'grabbed' not in self.art.movies
         self.refresh_sprite()
+        if active and cursor is not None:
+            self.update_facing(cursor)
+            self.drag_offset = self.sprite.pos() + self.collar_offset()
+            self.move_drag(cursor, replace_frame=True)
+        elif self.isVisible():
+            self.repaint()
+
+    def move_drag(self, cursor, *, replace_frame=False):
+        if QApplication.platformName() == 'windows':
+            hwnd = int(self.winId())
+            point = native_position.cursor_position()
+            rect = native_position.window_rect(hwnd)
+            offset = self.native_drag_offset
+            if self.grabbed and rect:
+                offset = (round(self.drag_offset.x()*(rect[2]-rect[0])/self.width()),
+                          round(self.drag_offset.y()*(rect[3]-rect[1])/self.height()))
+            if point and offset:
+                x, y = point[0]-offset[0], point[1]-offset[1]
+                if replace_frame:
+                    # Render our widget tree offscreen, including the chat controls.
+                    # A plain move followed by a paint can expose the standing frame.
+                    image = self.grab().toImage().convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
+                    if native_position.present_drag_frame(hwnd, x, y, image):
+                        self.update()
+                        return
+                    self.repaint()
+                if native_position.move_window(hwnd, x, y):
+                    return
+        if replace_frame:
+            self.repaint()
+        self.move(cursor - self.drag_offset)
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
@@ -1320,26 +1471,19 @@ class Mascot(QWidget):
             monitor=native_position.cursor_monitor()
             if monitor and self.drag_monitor and monitor!=self.drag_monitor:self.drag_crossed=True
             if self.grab_candidate and not self.grabbed:
-                self.set_grabbed(True)
-                self.swing.move(self.press_x,self.size_px)
+                self.set_grabbed(True, event.globalPosition().toPoint())
+                if self.sprite.drawn_by_parent:
+                    self.swing.move(self.press_x,self.size_px)
+                    self.swing.move(event.globalPosition().x(),self.size_px)
+                event.accept()
+                return
+            mirrored = self.sprite.mirrored
             if self.grabbed:
                 if self.sprite.drawn_by_parent:
                     self.swing.move(event.globalPosition().x(),self.size_px)
                 self.update_facing(event.globalPosition().toPoint())
-                anchor = self.art.grab_offset(self.size_px)
-                if self.sprite.mirrored:
-                    anchor.setX(self.size_px - anchor.x())
-                self.drag_offset=self.sprite.pos()+anchor
-            point=native_position.cursor_position(); rect=native_position.window_rect(int(self.winId()))
-            if point and rect and self.width()>0 and self.height()>0:
-                if self.grabbed:
-                    sx=(rect[2]-rect[0])/self.width(); sy=(rect[3]-rect[1])/self.height()
-                    offset=(round(self.drag_offset.x()*sx),round(self.drag_offset.y()*sy))
-                else:offset=self.native_drag_offset
-                if offset is not None:
-                    native_position.move_window(int(self.winId()),point[0]-offset[0],point[1]-offset[1])
-                else:self.move(event.globalPosition().toPoint()-self.drag_offset)
-            else:self.move(event.globalPosition().toPoint()-self.drag_offset)
+                self.drag_offset = self.sprite.pos() + self.collar_offset()
+            self.move_drag(event.globalPosition().toPoint(), replace_frame=mirrored != self.sprite.mirrored)
             event.accept()
 
     def mouseReleaseEvent(self, event):
@@ -1350,7 +1494,7 @@ class Mascot(QWidget):
         self.native_drag_offset=None
         self.drag_monitor=None; self.drag_crossed=False; self.drag_moved=False
         self.set_grabbed(False)
-        rect=native_position.window_rect(int(self.winId()))
+        rect=native_position.content_rect(native_position.window_rect(int(self.winId())),self.native_padding())
         target=native_position.choose_monitor(rect,native_position.monitor_rects(),original) if rect and moved else None
         self.note_activity()
         if moved and QApplication.platformName().casefold()=='windows':
@@ -1360,22 +1504,20 @@ class Mascot(QWidget):
 
     def finish_drop(self,target,rebuild,generation):
         if generation!=self.recovery_generation or self.drag_offset is not None or not self.isVisible():return
-        rect=native_position.window_rect(int(self.winId())); area=native_position.work_area(target)
-        if not rect or not area:self.restore_to_screen(); return
-        # Snap using the selected monitor's work area, then recheck after DPI changes.
-        x,y=native_position.clamp_position(rect,area)
+        if not native_position.window_rect(int(self.winId())) or not native_position.work_area(target):
+            self.restore_to_screen()
+            return
         if rebuild:
             self.hide(); self.destroy(True,True); self.create()
             stop_movie(self.sprite); self.refresh_sprite(); self.showNormal()
         self.layout().invalidate(); self.layout().activate()
         self.fit_character_window()
-        native_position.move_window(int(self.winId()),x,y)
-        native_position.contain_window(int(self.winId()),target)
+        native_position.contain_window(int(self.winId()),target,self.native_padding())
         self.sprite.update(); self.update(); self.repaint()
         def settle():
             if generation==self.recovery_generation and self.drag_offset is None and self.isVisible():
                 self.fit_character_window()
-                native_position.contain_window(int(self.winId()),target); self.sprite.update(); self.update()
+                native_position.contain_window(int(self.winId()),target,self.native_padding()); self.sprite.update(); self.update()
         QTimer.singleShot(200,settle)
 
     def contextMenuEvent(self, event):
@@ -1406,7 +1548,8 @@ def main():
     app.setQuitOnLastWindowClosed(False)
     from connections import links, autostart
     from onboarding import Guide
-    from character_assets import local_character,upgrade_host_names
+    from character_assets import local_character,upgrade_host_names,upgrade_host_art
+    upgrade_host_art(config.parent)
     upgrade_host_names(config.parent)
     initial=read_config(config)
     if not links().get('guided') and not Guide(config,local_character(config.parent,initial,LANG)).exec():

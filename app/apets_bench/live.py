@@ -15,6 +15,7 @@ from pathlib import Path
 
 from .core import digest, make_prompt, metrics, now, read_json, tokens, validate_response, write_json
 from .stream_text import partial_response
+from .poses import KEYS, body_context, direct_request, read_reaction
 from .adapters import CAMEL
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -228,11 +229,13 @@ def report(directory, session):
 class Bench:
     def __init__(self, directory, cfg, rpc):
         self.d, self.cfg, self.rpc = directory, cfg, rpc
-        self.j = directory/'journal'; self.j.mkdir(exist_ok=True)
+        self.j = directory/'journal'
         self.current = None; self.quota_updates = []; self.latest = {}; self.quota_error = None
         self.stream_callback=None; self.stream_items={}
         self.fast=bool(cfg.get('fast_chat',False))
         self.answer_callback=None
+        self.last_body_context = None
+        self.reaction = None
         self.last_turn=None
         self.journal_count=0
         self.turn_count=0
@@ -244,6 +247,7 @@ class Bench:
         self.rpc.handler = self.event
 
     def commit(self, row):
+        if not self.journal_count:self.j.mkdir(exist_ok=True)
         row.update(timestamp=row.get('timestamp', now()), session_id=self.s['session_id'], mock=self.s.get('mock'), external_session_id=self.s['external_session_id'])
         if self.fast:
             self.journal_count+=1
@@ -260,6 +264,9 @@ class Bench:
 
     def event(self, msg):
         method = msg['method']; p = msg.get('params', {})
+        if method=='account/updated':
+            self.quota_checked_at=None
+            return
         if method == 'account/rateLimits/updated':
             q = quotas(p); self.latest.update(q); self.quota_updates.append({'timestamp': now(), 'quotas': q})
             if self.fast:self.quota_snapshot.update(q)
@@ -277,6 +284,8 @@ class Bench:
             if t['first_response_seconds'] is None:t['first_response_seconds'] = time.monotonic()-self.started
             key=p.get('itemId','default'); self.stream_items[key]=self.stream_items.get(key,'')+p['delta']
             part=partial_response(self.stream_items[key])
+            if self.reaction:
+                part = read_reaction(part, *self.reaction, partial=True)
             if part.get('text'):
                 if t.get('first_text_seconds') is None:t['first_text_seconds']=time.monotonic()-self.started
                 if self.stream_callback:self.stream_callback(key,part)
@@ -297,9 +306,9 @@ class Bench:
         if method in ('thread/tokenUsage/updated','turn/completed','model/rerouted','error'):
             write_json(self.d/'pending-live.json', t)
 
-    def refresh_quota(self):
+    def refresh_quota(self, timeout=180):
         try:
-            data = self.rpc.call('account/rateLimits/read'); q = quotas(data); self.latest.update(q); self.quota_error = None
+            data = self.rpc.call('account/rateLimits/read',timeout=timeout); q = quotas(data); self.latest.update(q); self.quota_error = None
             if self.fast:
                 self.quota_snapshot=q.copy(); self.quota_allowed=data.get('ordinaryUsageAllowed'); self.quota_checked_at=time.monotonic()
             return q, data.get('ordinaryUsageAllowed')
@@ -307,21 +316,42 @@ class Bench:
             self.quota_checked_at=None
             self.quota_error = str(exc); return {}, None
 
-    def setup(self, initialized=False):
+    def connection_info(self, initialized=False, timeout=180):
+        """Read connection metadata without opening a thread or reading the character."""
         stage=time.monotonic()
         if not initialized:
-            self.rpc.call('initialize', {'clientInfo': {'name':'apets_bench','title':'PuchiTomo','version':'0.2.0'}})
+            self.rpc.call('initialize', {'clientInfo': {'name':'apets_bench','title':'PuchiTomo','version':'0.2.0'}},timeout=timeout)
             self.rpc.send({'method':'initialized','params':{}})
-        self.setup_phases['initialize_s']=time.monotonic()-stage; stage=time.monotonic()
-        account = self.rpc.call('account/read', {'refreshToken':False}).get('account') or {}
+            self.setup_phases['initialize_s']=time.monotonic()-stage
+        stage=time.monotonic()
+        account = self.rpc.call('account/read', {'refreshToken':False},timeout=timeout).get('account') or {}
         self.setup_phases['account_read_s']=time.monotonic()-stage; stage=time.monotonic()
         if account.get('type') != 'chatgpt': raise RuntimeError('公式のChatGPTログインが必要です。APIキー利用は拒否します。')
         catalog = []; cursor = None
         while True:
-            result = self.rpc.call('model/list', {'includeHidden':False, **({'cursor':cursor} if cursor else {})}); catalog.extend(result['data']); cursor = result.get('nextCursor')
+            result = self.rpc.call('model/list', {'includeHidden':False, **({'cursor':cursor} if cursor else {})},timeout=timeout); catalog.extend(result['data']); cursor = result.get('nextCursor')
             if not cursor: break
         self.setup_phases['model_list_s']=time.monotonic()-stage
         available = [m for m in catalog if not m.get('hidden')]
+        return account, available
+
+    def preconnect(self):
+        info=self.connection_info(timeout=5)
+        stage=time.monotonic()
+        self.refresh_quota(timeout=5)
+        self.setup_phases['quota_read_s']=time.monotonic()-stage
+        return info
+
+    def quota_fresh(self):
+        return self.fast and self.quota_checked_at is not None and time.monotonic()-self.quota_checked_at<10
+
+    def setup(self, initialized=False, prepared=None):
+        if prepared is not None:
+            while not self.rpc.q.empty():self.rpc.receive(timeout=0)
+        if prepared is not None and self.quota_fresh():
+            account,available=prepared
+        else:
+            account,available=self.connection_info(initialized or prepared is not None)
         for m in available: print(m['model'], [e['reasoningEffort'] for e in m.get('supportedReasoningEfforts',[])])
         path = self.d/'session.json'
         if path.exists():
@@ -344,8 +374,11 @@ class Bench:
                 effort='low' if 'low' in levels else min(levels,key=EFFORTS.index)
         chosen = next((m for m in available if m['model']==model), None)
         if not chosen or effort not in [e['reasoningEffort'] for e in chosen.get('supportedReasoningEfforts',[])]: raise ValueError('前回のモデルを利用できません。「新しいチャット」を開いてください。')
-        stage=time.monotonic(); q, allowed = self.refresh_quota()
-        self.setup_phases['quota_read_s']=time.monotonic()-stage
+        if prepared is not None and self.quota_fresh() and self.quota_snapshot:
+            q,allowed=self.quota_snapshot.copy(),self.quota_allowed
+        else:
+            stage=time.monotonic(); q, allowed = self.refresh_quota()
+            self.setup_phases['quota_read_s']=time.monotonic()-stage
         if allowed is False or any(v['remaining_percent']==0 for v in q.values()): raise RuntimeError('利用枠到達。開始しません')
         if not path.exists() and (not q or (not any(v['remaining_percent']==100 for v in q.values()) and not self.cfg.get('allow_partial_start',False))) and not self.cfg.get('allow_unverified_quota',False): raise RuntimeError('利用枠の開始条件を確認できません')
         workspace = self.d/'model-workspace'; workspace.mkdir(exist_ok=True)
@@ -419,11 +452,11 @@ class Bench:
         self.s['sidebar_title_has_topic']=bool(topic)
         write_json(self.d/'session.json',self.s)
 
-    def turn(self, text, warmup=False, *, next_greeting=False):
+    def turn(self, text, warmup=False, *, next_greeting=False, poses=None, levels=None, submitted_at=None):
         preparation_started=time.monotonic()
         if self.fast:
             while not self.rpc.q.empty():self.rpc.receive(timeout=0)
-        reused_quota=bool(self.fast and self.quota_checked_at is not None and time.monotonic()-self.quota_checked_at<10)
+        reused_quota=self.quota_fresh()
         if reused_quota:
             pre,allowed=self.quota_snapshot.copy(),self.quota_allowed
         else:
@@ -443,16 +476,37 @@ class Bench:
                         and self.s['output_mode']=='python_save' and not self.cfg.get('diagnostic_no_schema'))
         make_line=next_greeting and not warmup and self.s['output_mode']=='python_save' and not self.cfg.get('diagnostic_no_schema')
         extras=(['topic'] if make_topic else [])+(['next_greeting'] if make_line else [])
-        prompt,attached=make_prompt(self.s,text,n,extras)
-        prompt += '\n雑談だけ行う。検索・コマンド・ファイル読込等は不要。' if self.s['output_mode']=='python_save' else '\n指定の返答JSONファイルの作成以外のツールは不要。'
-        if self.fast:prompt+=' JSONの順序は'+'、'.join(['emotion','text','motion',*extras])+'。'
+        character = self.s['character']
         english=self.cfg.get('language')=='en'
+        compact = poses is not None and self.fast and self.s['output_mode']=='python_save' and not self.cfg.get('diagnostic_no_schema')
+        self.reaction = None
+        rules = None
+        if compact:
+            fields = ['text']
+            character = dict(character, motions=['idle', *(key for key in KEYS if key in poses)])
+            self.reaction = character, direct_request(text)
+            rules = body_context(character, poses, levels, english)
+            attached = self.last_body_context is None or self.s['context_mode']=='every_turn'
+            prompt = ''
+            if attached:
+                # First chat, reconnect or compaction. Leave legacy control rules out.
+                profile = {k:v for k,v in character.items() if k not in (
+                    'json_rules','response_example','emotions','motions','emotion_rules','motion_rules')}
+                prompt = json.dumps(profile,ensure_ascii=False) + '\n' + self.s['context'] + '\n'
+            if attached or self.last_body_context != rules:
+                prompt += rules + '\n'
+            prompt += ('User:\n' if prompt else '') + text
+        else:
+            fields = ['emotion','text','motion']
+            prompt,attached=make_prompt(self.s,text,n,extras,fields=fields)
+            prompt += '\n雑談だけ行う。検索・コマンド・ファイル読込等は不要。' if self.s['output_mode']=='python_save' else '\n指定の返答JSONファイルの作成以外のツールは不要。'
+            if self.fast:prompt+=' JSONの順序は'+'、'.join([*fields,*extras])+'。'
         if english:
-            prompt+=' Reply in conversational English, including all user-facing fields. This overrides any language or suffix in the character profile. Preserve personality and JSON keys.'
-            if make_topic:prompt+=' topic is an English chat title (up to 48 characters), empty for greetings.'
+            if not compact:prompt+=' Reply in conversational English, including all user-facing fields. This overrides any language or suffix in the character profile. Preserve personality and JSON keys.'
+            if make_topic and not compact:prompt+=' topic is an English chat title (up to 48 characters), empty for greetings.'
             if make_line:prompt+=' next_greeting is one short English follow-up for public playback at next launch (max 70 characters). No greetings, names, quotes, commands, numbers, sensitive or personal information. Leave empty for greetings, unsafe or unclear topics. Keep it out of text.'
-        if not english:prompt+=' ユーザー向けの返答は自然な日本語。以前の言語指定よりこの指示を優先。'
-        if make_topic and not english:
+        if not english and not compact:prompt+=' ユーザー向けの返答は自然な日本語。以前の言語指定よりこの指示を優先。'
+        if make_topic and not english and not compact:
             prompt+=' topicは今の会話の具体的な主題を表す15文字程度の日本語タイトル。挨拶しかないときは空文字。'
         if make_line and not english:
             prompt+=(' next_greetingは次回起動時に挨拶の直後に人前で読み上げる一言。今回の話題を一つだけ、'
@@ -466,20 +520,29 @@ class Bench:
         self.rpc.trace('turn_begin',local_turn=n,warmup=warmup)
         params={'threadId':self.s['external_session_id'],'input':[{'type':'text','text':prompt,'text_elements':[]}],'model':self.s['model'],'effort':self.s['effort'],'clientUserMessageId':t['attempt_id']}
         if self.s['output_mode']=='python_save' and not self.cfg.get('diagnostic_no_schema'):
-            c=self.s['character']; params['outputSchema']={'type':'object','additionalProperties':False,'required':['emotion','motion','text'],'properties':{'emotion':{'type':'string','enum':c['emotions']},'motion':{'type':'string','enum':c['motions']},'text':{'type':'string','minLength':1,'maxLength':c['max_text_chars']}}}
+            c=character
+            params['outputSchema']={'type':'object','additionalProperties':False,'required':['emotion','motion','text'],'properties':{'emotion':{'type':'string','enum':c['emotions']},'motion':{'type':'string','enum':c['motions']},'text':{'type':'string','minLength':1,'maxLength':c['max_text_chars']}}}
             if self.fast:
                 schema=params['outputSchema']
-                schema['required']=['emotion','text','motion']
+                schema['required']=fields.copy()
                 schema['properties']={key:schema['properties'][key] for key in schema['required']}
+                if compact:
+                    schema['properties']['text']['maxLength'] += 8  # [EA][MB] before spoken text
             if make_topic:
                 schema=params['outputSchema']
                 schema['required'].append('topic')
                 schema['properties']['topic']={'type':'string','maxLength':48}
+                if compact:
+                    schema['properties']['topic']['description'] = (
+                        'Short English chat title. Empty for greetings.' if english else
+                        '会話の具体的な主題を表す15文字程度の日本語タイトル。挨拶だけなら空文字。')
             if make_line:
                 schema=params['outputSchema']
                 schema['required'].append('next_greeting')
                 schema['properties']['next_greeting']={'type':'string','maxLength':70 if english else 24}
         t['preparation_seconds']=time.monotonic()-preparation_started
+        if submitted_at is not None:
+            t['submit_to_turn_seconds']=self.started-submitted_at
         t['pre_quota_seconds']=quota_pre_seconds
         t['pre_quota_reused']=reused_quota
         transport_failed=False
@@ -492,13 +555,15 @@ class Bench:
             if t['external_turn_id']:
                 try: self.rpc.send({'id':999999,'method':'turn/interrupt','params':{'threadId':self.s['external_session_id'],'turnId':t['external_turn_id']}})
                 except OSError: pass
+        if submitted_at is not None and t['first_text_seconds'] is not None:
+            t['submit_to_first_text_seconds']=t['submit_to_turn_seconds']+t['first_text_seconds']
         t['tokens']=delta(t['usage_snapshot'],baseline) if not transport_failed else tokens()
         raw=t['messages'][-1] if t['messages'] else ''
         if self.s['output_mode']=='codex_file':
             generated=self.workspace/f'apets-response-{n:04d}.json'
             raw=generated.read_text(encoding='utf-8-sig') if generated.is_file() and not generated.is_symlink() and generated.resolve().parent==self.workspace.resolve() else ''
         t['response_raw']=raw
-        if make_topic or make_line:
+        if compact or make_topic or make_line:
             try:
                 parsed=json.loads(raw)
                 if isinstance(parsed,dict):
@@ -507,10 +572,14 @@ class Bench:
                         t['next_greeting']=short_line(parsed.pop('next_greeting',''),english)
                     topic=parsed.pop('topic',None) if make_topic else None
                     if isinstance(topic,str) and topic.strip():t['chat_topic']=' '.join(topic.split())[:48]
+                    if compact:
+                        parsed = read_reaction(parsed, *self.reaction)
                     raw=json.dumps(parsed,ensure_ascii=False)
             except ValueError:pass
-        t['response'],t['response_issues']=validate_response(raw,self.s['character']); t['json_valid']=not t['response_issues']; t['tool_used']=bool(t['tool_types']); t['emotion']=(t['response'] or {}).get('emotion'); t['motion']=(t['response'] or {}).get('motion')
+        t['response'],t['response_issues']=validate_response(raw,character); t['json_valid']=not t['response_issues']; t['tool_used']=bool(t['tool_types']); t['emotion']=(t['response'] or {}).get('emotion'); t['motion']=(t['response'] or {}).get('motion')
         write_json(self.d/'responses'/f'{n:04d}.json',t['response'] if t['response'] is not None else {'invalid_response_raw':raw}); t['json_save_seconds']=time.monotonic()-self.started
+        self.last_body_context = rules if t['status']=='completed' and t['json_valid'] and not t['compacted'] else None
+        self.reaction = None
         if self.fast and self.answer_callback and t['status']=='completed' and not t['response_issues']:
             self.answer_callback(t['response'])
         post_started=time.monotonic()

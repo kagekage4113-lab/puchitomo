@@ -23,6 +23,7 @@ else:
     from assemble import Sheet, MOODS, LABEL, DETAILS, LAYERS, FACINGS, centered, transform_rect
 
 ROOT=Path(__file__).resolve().parent
+SAMPLE=ROOT.parent/'assets'/'creator-sheet.png'
 FRONT_DIRECTION = (
     '画面の真正面向き。原画の角度にかかわらず、①②⑧の顔と胸はまっすぐこちらに向けます。'
     '両肩は同じ奥行きで、襟と胸元の中心は胴の中央に置きます。'
@@ -331,10 +332,18 @@ class Lab(QWidget):
     closed = Signal()
 
     def __init__(self, parent=None, base=None, *, guide_settings=None):
-        super().__init__(parent, Qt.WindowType.Window)
+        # Owned windows minimize to a tiny title bar on Windows. Give the creator
+        # its own taskbar entry, including when launched from the settings dialog.
+        flags = (Qt.WindowType.Window | Qt.WindowType.WindowTitleHint |
+                 Qt.WindowType.WindowSystemMenuHint | Qt.WindowType.WindowMinMaxButtonsHint |
+                 Qt.WindowType.WindowCloseButtonHint)
+        if parent and parent.windowFlags() & Qt.WindowType.WindowStaysOnTopHint:
+            flags |= Qt.WindowType.WindowStaysOnTopHint
+        super().__init__(None, flags)
         self.base = Path(base) if base is not None else ROOT.parent
         if parent is not None:
-            self.setWindowModality(Qt.WindowModality.WindowModal)
+            self.setWindowModality(Qt.WindowModality.ApplicationModal)
+            self.setWindowIcon(parent.windowIcon())
             self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.setObjectName('app')
         self.setWindowTitle(tr('ぷちとも  |  キャラクター作成','PuchiTomo · Character creator'))
@@ -345,6 +354,7 @@ class Lab(QWidget):
         self.cache={}
         self.history={}
         self.saved_states={}
+        self.edits={}
         self.names={}
         self.outputs={}
         self.save_dir=self.base/'SheetLab'/'保存'
@@ -363,13 +373,13 @@ class Lab(QWidget):
         self.export.setToolTip(tr('Ctrl+S　PNGを保存して登録画面を開きます。元画像は変更しません。','Ctrl+S  Export PNG and open registration. The original is preserved.'))
         self.export.setObjectName('primary')
         self.example=button(tr('サンプル','Sample'),self.samples)
-        self.example.setVisible((ROOT.parent/'sources').exists())
+        self.example.setVisible((SAMPLE.is_file() or (ROOT.parent/'sources').exists()))
         self.front = QCheckBox(tr('正面向きのキャラクターを作る','Front-facing character'))
         self.front.setToolTip(tr('次にコピーする指示文と、新しく開く未配置シートの初期設定に反映します。','Changes the copied prompt and new sheet orientation.'))
         self.copy_button = button('', self.copy_prompt)
         self.front.toggled.connect(self.prompt_label)
         self.prompt_label()
-        self.manage = button(tr('キャラ一覧','Library'), self.manage_characters)
+        self.manage = button(tr('キャラ一覧・編集・削除','Edit / remove characters'), self.manage_characters)
         self.manage.setToolTip(tr('登録済みキャラと保存したPNGを開く・登録・名前変更・削除・復元','Open, register, rename, remove or restore characters.'))
         self.manage.setVisible((self.base / 'character_assets.py').is_file() and (self.base / 'config.json').is_file())
         self.help_button=button(tr('使い方','Help'),lambda:self.guide.start())
@@ -471,6 +481,8 @@ class Lab(QWidget):
         self.back=QCheckBox(tr('装飾を表示','Show accessories'))
         self.back.setChecked(True)
         self.diff=QCheckBox(tr('差分を赤く表示','Highlight differences'))
+        self.pose_button = button('', self.edit_motion)
+        side.addWidget(self.pose_button)
         side.addWidget(self.play)
         self.breath=QSlider(Qt.Orientation.Horizontal)
         self.breath.setRange(0,5)
@@ -627,7 +639,7 @@ class Lab(QWidget):
     def focusNextPrevChild(self,forward):
         if hasattr(self,'guide') and self.guide.isVisible():
             g=self.guide
-            buttons=[w for w in (g.skip,g.opt_out,g.prev,g.next) if w.isVisible()]
+            buttons=[w for w in (g.skip,g.direction,g.action,g.practice,g.manual,g.opt_out,g.prev,g.next) if w.isVisible()]
             current=self.focusWidget()
             i=buttons.index(current) if current in buttons else 0
             buttons[(i+(1 if forward else -1))%len(buttons)].setFocus()
@@ -648,6 +660,7 @@ class Lab(QWidget):
         QApplication.clipboard().setText(text)
         direction = tr('正面','Front') if front else tr('左向き','Left')
         self.notice.setText(tr(f'{direction}・約2.5頭身の指示をコピーしました。立ち絵1枚と一緒にGeminiに貼り付けてください。',f'{direction} · Prompt copied. Send it with your reference to Gemini.'))
+        if self.guide.isVisible(): self.guide.copied()
 
     def manage_characters(self):
         if __package__:
@@ -656,7 +669,9 @@ class Lab(QWidget):
             from library import Library
         self.stop(clear=False)
         self.show_image()
-        Library(self).exec()
+        dialog = Library(self)
+        dialog.exec()
+        dialog.deleteLater()
 
     def remove_sheet(self):
         i = self.index
@@ -668,13 +683,17 @@ class Lab(QWidget):
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
             if choice != QMessageBox.StandardButton.Yes:
                 return
-        self.paths.pop(i)
+        self.close_sheet_at(i)
+
+    def close_sheet_at(self, i):
+        path = self.paths.pop(i)
         for mapping in (self.history,self.names,self.outputs,self.saved_states):
-            mapping.pop(self.current_path,None)
+            mapping.pop(path,None)
+        self.edits.pop(path, None)
         self.cache = {k if k < i else k-1: v for k,v in self.cache.items() if k != i}
         self.dirty = {k if k < i else k-1 for k in self.dirty if k != i}
         self.directions.pop(i)
-        self.index = min(i, len(self.paths)-1)
+        self.index = min(self.index - int(i < self.index), len(self.paths)-1)
         self.files.blockSignals(True)
         self.files.removeItem(i)
         self.files.setCurrentIndex(self.index)
@@ -692,7 +711,10 @@ class Lab(QWidget):
         if paths: self.add_sheets(paths)
 
     def samples(self):
-        self.add_sheets(sorted((ROOT.parent/'sources').glob('*-sheet.*')))
+        if SAMPLE.is_file():
+            self.add_sheets([SAMPLE],tr('ぷちねこ（練習）','Puchineko (practice)'))
+        else:
+            self.add_sheets(sorted((ROOT.parent/'sources').glob('*-sheet.*')))
 
     def dragEnterEvent(self,e):
         if e.mimeData().hasUrls() and any(u.isLocalFile() for u in e.mimeData().urls()):
@@ -703,9 +725,6 @@ class Lab(QWidget):
         if paths:
             e.acceptProposedAction()
             self.add_sheets(paths)
-            if self.guide.isVisible():
-                if self.sheet: self.guide.show_step(1)
-                else: self.guide.finish()
 
     def load(self,paths):
         if not paths: return
@@ -715,6 +734,7 @@ class Lab(QWidget):
         self.paths=[]
         self.history.clear()
         self.saved_states.clear()
+        self.edits.clear()
         self.names.clear()
         self.outputs.clear()
         self.files.clear()
@@ -727,7 +747,7 @@ class Lab(QWidget):
         for path in map(Path,paths):
             if path in self.paths: continue
             self.paths.append(path)
-            self.directions.append('front' if self.front.isChecked() else 'left')
+            self.directions.append('front' if path == SAMPLE or self.front.isChecked() else 'left')
             title=path.stem.removesuffix('-apets')
             self.names[path]=name or title.removeprefix('Gemini_Generated_Image_') or title
             self.files.addItem(self.names[path])
@@ -736,6 +756,11 @@ class Lab(QWidget):
         self.files.setCurrentIndex(index)
         self.files.blockSignals(False)
         self.choose(index)
+        if self.guide.isVisible():
+            if self.sheet:
+                self.guide.show_step(Guide.ADJUST)
+            else:
+                self.guide.finish()
 
     def rename_sheet(self,name):
         if not self.sheet: return
@@ -773,7 +798,7 @@ class Lab(QWidget):
         self.output.end_drag()
         self.stop()
         self.remove_button.setEnabled(self.index >= 0)
-        self.example.setVisible(not self.paths and (ROOT.parent/'sources').exists())
+        self.example.setVisible(not self.paths and (SAMPLE.is_file() or (ROOT.parent/'sources').exists()))
         self.sheet=None
         self.fixed.hide()
         self.mirror.setChecked(False)
@@ -792,6 +817,9 @@ class Lab(QWidget):
             b.setIcon(QIcon())
             b.setEnabled(False)
         self.export.setEnabled(False)
+        self.export.setText(tr('保存','Save'))
+        self.pose_button.setText(tr('Motion サンプルを開く', 'Open Motion example'))
+        self.pose_button.setEnabled((ROOT.parent/'assets'/'motion-example.png').is_file())
         self.prev.setEnabled(self.index>0)
         self.nxt.setEnabled(0<=self.index<len(self.paths)-1)
         for b in [self.play,self.part,self.diff,self.face,self.blink,self.talk,self.back,self.outline,self.all,
@@ -810,11 +838,18 @@ class Lab(QWidget):
             if sh.raw and sh.whole:
                 sh.facing = sh.grab = self.directions[i]
             if i in self.cache:
-                sh.pieces,sh.facing,sh.grab,sh.auto_overlap,sh.fixed,sh.brow_weight,sh.breath,sh.gaps=copy.deepcopy(self.cache[i])
+                sh.pieces,sh.facing,sh.grab,sh.auto_overlap,sh.fixed,sh.brow_weight,sh.breath,sh.gaps,sh.motion=copy.deepcopy(self.cache[i])
                 sh.redraw()
             self.sheet=sh
             self.name.setText(self.names[self.current_path])
             self.name.setEnabled(True)
+            editing = self.current_path in self.edits
+            self.name.setReadOnly(editing)
+            self.export.setText(tr('上書き保存','Update') if editing else tr('保存','Save'))
+            self.export.setToolTip(tr('Ctrl+S　このキャラの画像とポーズを更新します。','Ctrl+S  Update this character’s artwork and poses.')
+                                   if editing else tr('Ctrl+S　PNGを保存して登録画面を開きます。','Ctrl+S  Export PNG and open registration.'))
+            if editing:
+                self.files.setItemData(i, str(self.edits[self.current_path].target), Qt.ItemDataRole.ToolTipRole)
             self.saved_states.setdefault(self.current_path,(self.snapshot(),self.names[self.current_path]))
             self.locked=True
             self.fixed.setChecked(sh.fixed)
@@ -835,14 +870,42 @@ class Lab(QWidget):
             for b in [self.export,self.face,*self.tiles]: b.setEnabled(True)
             self.select(0)
             self.refresh()
+            if editing and not sh.notes:
+                self.notice.setText(tr('登録済みキャラを編集中です。上書き保存しても人格・声・会話履歴は変わりません。',
+                                       'Editing a registered character. Updates keep the personality, voice and chat history.'))
+                return
             self.notice.setText(tr('要確認　','Check · ')+' ／ '.join(sh.notes) if sh.notes else tr('各表情と装飾の重なりを確認してください。元画像は変更されません。','Check each expression and accessory. The original stays intact.'))
         except Exception as exc:
             self.locked=False
             self.clear()
             self.notice.setText(tr('読み込みエラー　','Cannot open · ')+str(exc)[:140])
 
+    def edit_motion(self):
+        if not self.sheet:
+            self.add_sheets([ROOT.parent/'assets'/'motion-example.png'],
+                            tr('ぷちねこ（ポーズ付き）', 'Puchineko (Motion)'))
+            if not self.sheet:
+                return
+        from SheetLab.motion_ui import MotionEditor
+        self.output.end_drag()
+        self.stop()
+        dialog = MotionEditor(self)
+        if dialog.exec() and dialog.draft != self.sheet.motion:
+            self.before_edit()
+            self.sheet.motion = dialog.draft
+            self.record()
+            self.refresh()
+            self.notice.setText(tr('ポーズの変更を反映しました。保存すると通常シートと一緒に登録できます。',
+                                   'Motion updated. Save to register the complete sheet.'))
+        dialog.deleteLater()
+
     def refresh(self):
         if not self.sheet: return
+        self.pose_button.setEnabled(True)
+        pack = self.sheet.motion
+        count = len(pack.available())-1 if pack else 0
+        self.pose_button.setText(tr(f'ポーズを調整（{count}）', f'Edit poses ({count})') if pack
+                                 else tr('＋ ポーズを追加（任意）', '+ Add poses (optional)'))
         for i,b in enumerate(self.tiles): b.setIcon(QIcon(self.sheet.render(i)))
         score,self.marked=self.sheet.compare()
         self.score.setText(tr(f'通常の色一致  {score:.1f}%',f'Match  {score:.1f}%'))
@@ -1081,7 +1144,7 @@ class Lab(QWidget):
 
     def snapshot(self):
         sh=self.sheet
-        return copy.deepcopy((sh.pieces,sh.facing,sh.grab,sh.auto_overlap,sh.fixed,sh.brow_weight,sh.breath,sh.gaps))
+        return copy.deepcopy((sh.pieces,sh.facing,sh.grab,sh.auto_overlap,sh.fixed,sh.brow_weight,sh.breath,sh.gaps,sh.motion))
 
     def adjust_gap(self,value):
         key=self.part.currentData()
@@ -1149,7 +1212,7 @@ class Lab(QWidget):
         target.append(self.snapshot())
         sh=self.sheet
         part=self.part.currentData()
-        sh.pieces,sh.facing,sh.grab,sh.auto_overlap,sh.fixed,sh.brow_weight,sh.breath,sh.gaps=source.pop()
+        sh.pieces,sh.facing,sh.grab,sh.auto_overlap,sh.fixed,sh.brow_weight,sh.breath,sh.gaps,sh.motion=source.pop()
         sh.redraw()
         self.locked=True
         self.list_parts()
@@ -1256,11 +1319,22 @@ class Lab(QWidget):
         self.sheet.redraw()
         self.refresh()
 
-    def save(self):
+    def save(self, *, as_copy=False):
         if not self.sheet: return
         try:
             path=self.current_path
             name=self.names[path]
+            if path in self.edits and not as_copy:
+                answer = QMessageBox.question(self, tr('キャラクターの更新','Update character'),
+                    tr(f'「{name}」の画像とポーズを上書きしますか？\n人格・声・会話履歴はそのままです。',
+                       f'Update artwork and poses for {name}? Personality, voice and chat history will be kept.'),
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
+                if answer != QMessageBox.StandardButton.Yes:
+                    return
+                self.edits[path].save(self.sheet)
+                self.mark_saved()
+                self.notice.setText(tr(f'「{name}」を更新しました。',f'Updated {name}.'))
+                return
             if not name or any(c in name for c in '<>:"/\\|?*') or name.endswith(('.',' ')) or Path(name).is_reserved():
                 raise ValueError(tr('保存できる名前を入力してください。','Enter a valid name.'))
             self.save_dir.mkdir(parents=True,exist_ok=True)
@@ -1273,7 +1347,8 @@ class Lab(QWidget):
                 out=self.save_dir/f'{name} ({number})-apets.png'
             self.sheet.save(out)
             self.outputs[path]=(out,out.stat().st_mtime_ns)
-            self.mark_saved()
+            if path not in self.edits:
+                self.mark_saved()
             self.notice.setText(tr('保存しました　','Saved · ')+str(out))
         except Exception as exc:
             self.notice.setText(tr('保存エラー　','Cannot save · ')+str(exc)[:140])
@@ -1293,6 +1368,8 @@ class Lab(QWidget):
 
 if __name__=='__main__':
     app=QApplication(sys.argv)
+    from character_assets import upgrade_host_art
+    upgrade_host_art(ROOT.parent)
     app.setWindowIcon(QIcon(str(Path(__file__).resolve().parents[1]/'assets'/'PuchiTomo.ico')))
     from PySide6.QtCore import QTranslator,QLibraryInfo
     translator=QTranslator(app)

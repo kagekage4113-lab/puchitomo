@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ぷちとも 1.0.0 ｜ はじめての設定と音声連携</title>
+<title>ぷちとも 1.0.1 ｜ はじめての設定と音声連携</title>
 <style>
 *{box-sizing:border-box}body{margin:auto;max-width:860px;padding:40px 20px 70px;background:#f4f7f8;color:#253451;font:16px/1.85 "Yu Gothic UI",Meiryo,sans-serif}
 header{padding:8px 12px 22px}header strong{letter-spacing:.13em;color:#176f67}h1{font-size:clamp(25px,4vw,36px);margin:.25em 0}
@@ -10,8 +10,9 @@ section{background:white;padding:23px 28px;margin:0 0 15px;border-radius:12px;bo
 li{margin:.35em 0}ol,ul{padding-left:1.4em}p{margin:9px 0}aside{background:#eaf5f2;padding:12px 18px;border-radius:7px}
 code{overflow-wrap:anywhere}footer{padding:15px;color:#52627a;font-size:.9rem}
 </style><img style="width:100%;border-radius:15px" alt="ぷちとも · PuchiTomo" src="assets/banner.jpeg"><p><a href="legal/ja.html">利用規約・プライバシー・クレジット</a>　·　Qt / PySide6 (LGPLv3)　·　FFmpeg (LGPL 2.1+)</p>
-<header><strong>ぷちとも　/　WINDOWS　・　1.0.0</strong><h1>好きなキャラと話し始める</h1>
+<header><strong>ぷちとも　/　WINDOWS　・　1.0.1</strong><h1>好きなキャラと話し始める</h1>
 <p>まずは文字で一往復。声や見た目は、あとでキャラを右クリックして変更できます。</p>
+<p>入力を始めるかLiveを開始すると、Codexの接続と利用枠を確認します。入力途中の文は送信しません。読み上げを有効にしている場合は、VOICEVOXの話者も準備します。</p>
 <nav><a href="#chat">ChatGPT</a><a href="#voice">VOICEVOX</a><a href="#aq">ゆっくりボイス</a><a href="#sheet">キャラ作成</a><a href="#test">確認リスト</a></nav></header>
 <section id="chat"><h2>01　最初の会話</h2>
 <ol><li>Windows 10 / 11 の64ビットPCでセットアップを実行します。初回はずんだもんが選ばれています。看板キャラ「ぷちねこ」は日本語でも英語でも選べます。日本語版の初期音声は VOICEVOX:雨晴はう です。</li>
@@ -21,6 +22,8 @@ code{overflow-wrap:anywhere}footer{padding:15px;color:#52627a;font-size:.9rem}
 <li>「接続確認済み」とモデル名が出たら「このキャラで始める」。入力欄に「こんにちは」と書いて送ります。音声は後から設定できます。</li></ol>
 <aside>困ったら右クリック → 接続ガイド。導入を確認できない場合は一度ぷちともを終了して開き直してください。Windowsの「アプリ インストーラー」を更新するか、<a href="https://developers.openai.com/codex/cli/">公式のCLI案内</a>から導入し、ぷちともを開き直してください。再接続は設定 → システムから。利用枠を確認できない場合や使い切った場合は送信を停止します。前回のモデルやプランが変わった場合は「新しいチャット」で開始してください。</aside><p>「適用できる更新はありません」（0x8A15002B）の場合は「接続確認」を試します。CLIが見つからなければ次の場所にあるCLIの導入状態を確認してください。<code>%LOCALAPPDATA%\Microsoft\WinGet\Packages</code> の OpenAI.Codex_… フォルダー内にある <code>codex-x86_64-pc-windows-msvc.exe</code> があるか確認してください。導入に失敗した場合は「診断ログ」に最後のWinGetの出力が残ります。ユーザー名などの個人情報が含まれる場合があります。</p>
 <p>会話文と人格設定などはCodex経由で送信します。利用できるモデルや利用枠はアカウントによって変わります。画像の組み立てや音声の試聴にはGPTを使いません。</p></section>
+<h2>表情と動作の頻度</h2>
+<p>「設定」→「人格」で、使用中のキャラクターの表情と動作をそれぞれ小・中・大から選べます。表情は初期値が中、動作は小です。会話に合わせた頻度の目安で、毎回決まった動作をするわけではありません。追加ポーズのないキャラクターでも表情の頻度を選べます。頻度だけを保存すると次の返答から反映され、会話は続きます。</p>
 <h2>操作バーとショートカット</h2>
 <p>キャラを右クリックし「Live・チャットバーを隠す」を選ぶと、Live・閉じるボタンと入力欄をまとめて隠せます。「Live・チャットバーを表示」で元に戻ります。表示設定は次回起動時にも残ります。</p>
 <p>Live中は、バーを隠しても音声入力が続きます。右クリックの「マイクをミュート」でぷちともへの音声入力を一時停止し、同じ場所から解除します。Chromeのマイク画面は開いたままにしてください。PC全体のマイクや読み上げには影響しません。会話を終えるときは「Liveを停止」を選びます。</p>
@@ -41,9 +44,10 @@ code{overflow-wrap:anywhere}footer{padding:15px;color:#52627a;font-size:.9rem}
 <li>声の種類、音程、速度を選び、試聴します。設定例は <b>AquesTalk 女性02・音程150・速度80</b>。読み上げにチェックして保存してください。ファイルが見つからない場合は、選択した声のライブラリと対応版の有無を確認してください。</li></ol>
 <p>外部ソフトの導入前にそれぞれの利用条件を確認してください。<a href="https://voicevox.hiroshiba.jp/term/">VOICEVOX利用規約</a>　<a href="https://www.a-quest.com/">アクエスト</a></p></section>
 <section id="sheet"><h2>04　立ち絵からキャラを追加する</h2>
+<p><a href="Guide-creator.html">ぷちねこの作例を見る　元の立ち絵 → Geminiで生成 → ぷちともに登録</a></p>
 <ol><li>キャラを右クリック → キャラクター作成。向きを選び、プロンプトをコピーします。</li>
-<li>Geminiの新しいチャットに、自分で利用できる立ち絵1枚を添付。同じメッセージに指示を貼って生成し、画像ファイルを保存します。</li>
-<li>推奨は4頭身までです。通常・全身Base・つままれの3体が足先まで収まり、目の欄に眉が混ざっていないか確認します。眉が混ざっていたら、次の画面で瞬きと眠い表情のときに眉が二重に見えないか確認してください。</li>
+<li>Geminiの新しいチャットに、自分で利用できる立ち絵1枚を添付。同じメッセージに指示を貼って生成します。生成画像にマウスを合わせて「フルサイズでダウンロード」を選びます。</li>
+<li>元絵の頭身にかかわらず、約2.5頭身の姿を指定しています。通常・全身Base・つままれの3体が足先まで収まり、目の欄に眉が混ざっていないか確認します。眉が混ざっていたら、次の画面で瞬きと眠い表情のときに眉が二重に見えないか確認してください。</li>
 <li>「キャラクター作成」に画像をドロップします。顔の位置や各表情を確認して「保存」を押します。</li>
 <li>ぷちとも用PNGが登録画面に表示されます。名前と表情を確認して「登録」。PNGだけ残すなら「キャンセル」を選びます。</li>
 <li>設定 → キャラクターで選び、「切り替え」を押します。「画面の左右で反転」をオンにすると、左右それぞれの見た目を確認できます。「左右を入れ替え」で元絵を表示する側を変更できます。オフにすると元絵の向きで固定します。向きは「保存」または「切り替え」でキャラクターごとに保存されます。人格のひな形は反映後も編集できます。</li></ol>

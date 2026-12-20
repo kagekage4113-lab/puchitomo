@@ -34,7 +34,7 @@ for f in [*app.glob('Guide*.html'),*app.glob('legal/*.html')]:
     assert 'PuchiTomo-Library-Sources.zip' in src
 print('local links',parser.n,'legal files',len(legal),flush=True)
 with zipfile.ZipFile(dist/'PuchiTomo-Notices.zip','w',zipfile.ZIP_DEFLATED) as z:
- for f in [*sorted(legal),*app.glob('Guide*.html'),app/'assets/banner.jpeg',app/'assets/kokoro.json',app/'LICENSE',app/'ASSETS.md']:z.write(f,f.relative_to(app))
+ for f in [*sorted(legal),*app.glob('Guide*.html'),*sorted((app/'assets').glob('creator-*')),app/'assets/banner.jpeg',app/'assets/kokoro.json',app/'LICENSE',app/'ASSETS.md']:z.write(f,f.relative_to(app))
 with zipfile.ZipFile(dist/'PuchiTomo-Notices.zip') as z:assert z.testzip() is None
 stage=root/'review'/'test-runtime'
 stage.mkdir(exist_ok=True)
@@ -48,7 +48,7 @@ for f in files('{#RuntimeDir}\\*',runtime):
 Path('review/runtime-sha256.txt').write_text('\n'.join(sorted(inventory)),encoding='utf8')
 assert not list(stage.rglob('opencv_videoio_ffmpeg*.dll'))
 print('runtime',len(inventory),flush=True)
-for script in ('check.py','boot.py','voice_test.py'):
+for script in ('check.py','boot.py','guide_test.py','motion_test.py','dialogue_test.py','library_test.py','voice_test.py'):
  subprocess.run([str(stage/'python.exe'),'-B','-E','-s','-X','utf8',script],check=True,timeout=95)
 with (dist/'SHA256SUMS.txt').open('w',encoding='ascii') as fp:
  for f in sorted(dist.glob('*')):

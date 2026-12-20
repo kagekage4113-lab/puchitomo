@@ -21,6 +21,23 @@ if AVAILABLE:
     user32.GetMonitorInfoW.restype=wintypes.BOOL
     user32.SetWindowPos.argtypes=[wintypes.HWND,wintypes.HWND,ctypes.c_int,ctypes.c_int,ctypes.c_int,ctypes.c_int,wintypes.UINT]
     user32.SetWindowPos.restype=wintypes.BOOL
+    gdi32=ctypes.WinDLL('gdi32',use_last_error=True)
+    gdi32.CreateCompatibleDC.argtypes=[wintypes.HDC]
+    gdi32.CreateCompatibleDC.restype=wintypes.HDC
+    gdi32.SelectObject.argtypes=[wintypes.HDC,wintypes.HGDIOBJ]
+    gdi32.SelectObject.restype=wintypes.HGDIOBJ
+    gdi32.DeleteObject.argtypes=[wintypes.HGDIOBJ]
+    gdi32.DeleteDC.argtypes=[wintypes.HDC]
+    class BlendFunction(ctypes.Structure):
+        _fields_=[('operation',ctypes.c_ubyte),('flags',ctypes.c_ubyte),
+                  ('opacity',ctypes.c_ubyte),('alpha_format',ctypes.c_ubyte)]
+    user32.UpdateLayeredWindow.argtypes=[
+        wintypes.HWND, wintypes.HDC, ctypes.POINTER(wintypes.POINT), ctypes.POINTER(wintypes.SIZE),
+        wintypes.HDC, ctypes.POINTER(wintypes.POINT), wintypes.COLORREF,
+        ctypes.POINTER(BlendFunction), wintypes.DWORD]
+    user32.UpdateLayeredWindow.restype=wintypes.BOOL
+    user32.SendMessageW.argtypes=[wintypes.HWND,wintypes.UINT,wintypes.WPARAM,wintypes.LPARAM]
+    user32.SendMessageW.restype=ctypes.c_ssize_t
     MONITORENUMPROC=ctypes.WINFUNCTYPE(wintypes.BOOL,wintypes.HMONITOR,wintypes.HDC,ctypes.POINTER(wintypes.RECT),wintypes.LPARAM)
     user32.EnumDisplayMonitors.argtypes=[wintypes.HDC,ctypes.POINTER(wintypes.RECT),MONITORENUMPROC,wintypes.LPARAM]
     user32.EnumDisplayMonitors.restype=wintypes.BOOL
@@ -44,6 +61,45 @@ def cursor_position():
 def move_window(hwnd,x,y):
     if not AVAILABLE:return False
     return bool(user32.SetWindowPos(hwnd,None,int(x),int(y),0,0,0x0001|0x0004|0x0010))
+
+def present_drag_frame(hwnd, x, y, image):
+    """Move this layered window and replace its old pixels in the same desktop update."""
+    if not AVAILABLE or not hasattr(image, 'toHBITMAP'):
+        return False
+    rect = window_rect(hwnd)
+    if not rect or (image.width(), image.height()) != (rect[2]-rect[0], rect[3]-rect[1]):
+        # A DPI change can leave the Qt buffer and native window one pixel apart.
+        # Never resize the window to match an intermediate frame.
+        return False
+    dc = gdi32.CreateCompatibleDC(None)
+    if not dc:
+        return False
+    bitmap = old = None
+    try:
+        bitmap = image.toHBITMAP()
+        if not bitmap:
+            return False
+        old = gdi32.SelectObject(dc, bitmap)
+        if not old:
+            return False
+        dst = wintypes.POINT(x, y)
+        src = wintypes.POINT(0, 0)
+        size = wintypes.SIZE(image.width(), image.height())
+        blend = BlendFunction(0, 0, 255, 1)  # AC_SRC_OVER with per-pixel alpha
+        if not user32.UpdateLayeredWindow(hwnd, None, ctypes.byref(dst), ctypes.byref(size),
+                                         dc, ctypes.byref(src), 0, ctypes.byref(blend), 2):
+            return False
+        # UpdateLayeredWindow can move the HWND without notifying Qt. Otherwise
+        # the next Qt paint can put the window back at the pre-grab coordinates.
+        if rect[:2] != (x, y):
+            user32.SendMessageW(hwnd, 0x0003, 0, (x & 0xffff) | ((y & 0xffff) << 16))  # WM_MOVE
+        return True
+    finally:
+        if old:
+            gdi32.SelectObject(dc, old)
+        if bitmap:
+            gdi32.DeleteObject(bitmap)
+        gdi32.DeleteDC(dc)
 
 def window_monitor(hwnd):
     if AVAILABLE:return user32.MonitorFromWindow(hwnd,0)
@@ -81,15 +137,23 @@ def clamp_position(rect,area):
     x,y,r,b=rect; l,t,ar,ab=area
     return max(l,min(x,ar-(r-x))),max(t,min(y,ab-(b-y)))
 
-def contain_window(hwnd,monitor):
+def content_rect(rect, padding=0):
+    """Physical rectangle of the pet and controls, excluding the transparent swing gutter."""
+    if not rect:
+        return None
+    x,y,r,b=rect
+    return x+padding,y+padding,r-padding,b-padding
+
+def contain_window(hwnd,monitor,padding=0):
     area=work_area(monitor); rect=window_rect(hwnd)
     if not area or not rect:return False
+    rect=content_rect(rect,padding)
     # Qt may round a physical pixel on a mixed-DPI boundary after SetWindowPos.
     # A tiny inset keeps the whole window on the chosen side.
     l,t,r,b=area
     safe=(l+2,t+2,r-2,b-2) if rect[2]-rect[0]<=r-l-4 and rect[3]-rect[1]<=b-t-4 else area
     x,y=clamp_position(rect,safe)
-    return (x,y)==rect[:2] or move_window(hwnd,x,y)
+    return (x,y)==rect[:2] or move_window(hwnd,x-padding,y-padding)
 
 def intersects_monitor(rect):
     """MonitorFromRect returns NULL for a rect with no physical screen overlap."""
@@ -99,8 +163,8 @@ def intersects_monitor(rect):
     r=wintypes.RECT(*rect)
     return bool(user32.MonitorFromRect(ctypes.byref(r),0))
 
-def move_to_corner(hwnd,monitor):
+def move_to_corner(hwnd,monitor,padding=0):
     area=work_area(monitor); rect=window_rect(hwnd)
     if not area or not rect:return False
-    l,t,r,b=area; x,y,rx,by=rect
-    return move_window(hwnd,max(l,r-(rx-x)-30),max(t,b-(by-y)-35))
+    l,t,r,b=area; x,y,rx,by=content_rect(rect,padding)
+    return move_window(hwnd,max(l,r-(rx-x)-30)-padding,max(t,b-(by-y)-35)-padding)
