@@ -72,6 +72,33 @@ def unified_layout(atlas):
     return True
 
 
+def restore_detail_rows(atlas, start):
+    """Some generators divide only the space below oversized feet into thirds."""
+    s=len(atlas)//2
+    details=atlas[s:,:3*s]
+    edges=[round(i*s/3) for i in range(4)]
+    ink=details[:,:,3]>75
+    mouth=ink[:,s:s+edges[1]]
+    if mouth[:edges[1]].any(): return False
+    # Require a missing first mouth, three distinct bands and clear gutters.
+    # Never guess at a missing expression or cut through a neighbouring sprite.
+    cuts=[round(start-s+i*(2*s-start)/3) for i in range(4)]
+    rows=[]
+    pad=max(2,round(.005*s))
+    for lo,hi in zip(cuts,cuts[1:]):
+        used=np.flatnonzero(ink[lo:hi].any(axis=1))
+        if not used.size or used[0]<pad or used[-1]>=hi-lo-pad: return False
+        if not mouth[lo:hi].any() or not ink[lo:hi,:edges[1]].any(): return False
+        rows.append((lo+used[0]-pad,lo+used[-1]+1+pad))
+    if ink[:cuts[0]].any(): return False
+    fixed=np.zeros_like(details)
+    for i,(lo,hi) in enumerate(rows):
+        y=(edges[i]+edges[i+1]-(hi-lo))//2
+        fixed[y:y+hi-lo]=details[lo:hi]
+    details[:]=fixed
+    return True
+
+
 def normalize(atlas,notes,base_col=2):
     """Rescue attached feet/ribbons that crossed the seam into the sprite row."""
     s=len(atlas)//2
@@ -82,7 +109,7 @@ def normalize(atlas,notes,base_col=2):
     else:
         _,ids,stats,_=cv.connectedComponentsWithStats((front[:,:,3]>75).astype('uint8'))
         front[(ids!=0)&(stats[ids,1]>=.97*s)]=0
-    end=s+round(s*.19)
+    end=s+round(s*.32)
     top=[]
     last=s
     for j in range(3):
@@ -115,6 +142,8 @@ def normalize(atlas,notes,base_col=2):
             atlas[:s,j*s:(j+1)*s]=0
             atlas[:s,x:x+w]=cv.resize(tile[:last],(w,s),interpolation=cv.INTER_AREA)
         notes.append(tr('上段のはみ出しを縮小して収容','Scaled to fit the top row'))
+        if last>1.1*s and restore_detail_rows(atlas,last):
+            notes.append(tr('下にずれた表情を3段に再配置','Recentered three displaced expression rows'))
 
 
 def place_base(ref,base,rect,extent):

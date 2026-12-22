@@ -4,6 +4,7 @@ Orientation
 {direction}
 
 Use an invisible grid with 4 columns and 2 rows of equal squares (704 px each). Keep every item entirely inside its own square, with clear margins on all four sides including ears, hats, shoes and tails. Shrink to fit. Do not draw grid lines.
+Reserve the lower half first. At 2816 × 1408, keep soles and tails in cells 1–4 at or above y=667. Start cells 5–8 at y=704. Center the detail rows in cells 5–7 at y=821, 1056 and 1291 even for tall characters.
 
 Top row from left to right
 1. Finished reference. One full body with the character's natural relaxed expression, a slight smile if appropriate, eyes open and mouth closed. Keep both eyes visible. Arms relaxed and clear of the face.

@@ -16,6 +16,36 @@ from SheetLab.assemble import Sheet
 from SheetLab.motion import CHUNK, fit_motion, read_motion
 from SheetLab.motion_ui import MotionEditor
 from SheetLab.sheetlab import Lab
+from SheetLab import unified
+import numpy as np
+
+
+def check_displaced_rows():
+    # A generated 2:1 sheet whose standing figures occupy 60% of the height.
+    s = 300
+    atlas = np.zeros((2*s,4*s,4),np.uint8)
+    for col in (0,1):
+        atlas[20:360,col*s+100:col*s+180,3] = 255
+    atlas[352:596,3*s+55:3*s+155,3] = 255
+    for row,y in enumerate((410,485,555)):
+        for col in range(2 if row==2 else 3):
+            atlas[y:y+9,col*s+20:col*s+60,3] = 255
+    original = atlas.copy()
+    notes = []
+    unified.normalize(atlas,notes,base_col=1)
+    assert len(notes)==2
+    assert np.array_equal(atlas[s:,3*s:],original[s:,3*s:])
+    assert np.count_nonzero(atlas[s:,:3*s,3])==8*40*9
+    for y in (350,450,550):
+        assert atlas[y,30,3] and atlas[y,s+30,3]
+    aligned = atlas.copy()
+    unified.normalize(atlas,[],base_col=1)
+    assert np.array_equal(atlas,aligned)
+    original[410:419,s:2*s] = 0
+    assert not unified.restore_detail_rows(original,363)
+
+
+check_displaced_rows()
 
 app = QApplication([])
 sample = Path('app/assets/motion-example.png')

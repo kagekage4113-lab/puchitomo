@@ -158,6 +158,14 @@ class TestPet(mascot.Mascot):
             from PySide6.QtGui import QImage, QPainter
             import windows_position as native
             assert native.content_rect((-122,-122,368,468),122) == (0,0,246,346)
+            # Physical coordinates on a 150% main screen and a 100% right screen.
+            main, right = (0,0,2560,1528), (2560,0,4480,1032)
+            areas = (main,right)
+            assert native.bounded_origin((4233,946,4723,1565),right,122,areas) == (4110,533)
+            assert native.bounded_origin((2190,1400,2925,2329),main,183,areas) == (2006,780)
+            assert native.bounded_origin((2300,300,2790,919),right,122,areas) == (2300,300)
+            assert native.bounded_origin((-2200,-200,-1710,419),(-1920,0,0,1032),122) == (-2040,-120)
+            assert native.choose_monitor((4600,1200,4800,1600),dict(main=main,right=right),'main') is None
             widgets = (self.sprite, self.live_btn, self.chat_btn, self.composer)
             geometry = [w.geometry() for w in widgets]
             for x in (100, 680):

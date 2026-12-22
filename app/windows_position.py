@@ -128,8 +128,8 @@ def choose_monitor(rect,monitors,original=None):
     if not monitors:return None
     scores={monitor:overlap_area(rect,bounds) for monitor,bounds in monitors.items()}
     best=max(scores.values())
-    if original in scores and scores[original]==best:return original
     if best==0:return None
+    if original in scores and scores[original]==best:return original
     return next(monitor for monitor,score in scores.items() if score==best)
 
 def clamp_position(rect,area):
@@ -144,16 +144,23 @@ def content_rect(rect, padding=0):
     x,y,r,b=rect
     return x+padding,y+padding,r-padding,b-padding
 
-def contain_window(hwnd,monitor,padding=0):
-    area=work_area(monitor); rect=window_rect(hwnd)
-    if not area or not rect:return False
-    rect=content_rect(rect,padding)
+def bounded_origin(rect,area,padding=0,work_areas=()):
+    """Physical HWND origin. While dragging, allow a fully covered shared seam."""
+    content=content_rect(rect,padding)
+    if work_areas and sum(overlap_area(content,a) for a in work_areas)==overlap_area(content,content):
+        return rect[:2]
     # Qt may round a physical pixel on a mixed-DPI boundary after SetWindowPos.
     # A tiny inset keeps the whole window on the chosen side.
     l,t,r,b=area
-    safe=(l+2,t+2,r-2,b-2) if rect[2]-rect[0]<=r-l-4 and rect[3]-rect[1]<=b-t-4 else area
-    x,y=clamp_position(rect,safe)
-    return (x,y)==rect[:2] or move_window(hwnd,x-padding,y-padding)
+    safe=(l+2,t+2,r-2,b-2) if content[2]-content[0]<=r-l-4 and content[3]-content[1]<=b-t-4 else area
+    x,y=clamp_position(content,safe)
+    return x-padding,y-padding
+
+def contain_window(hwnd,monitor,padding=0):
+    area=work_area(monitor); rect=window_rect(hwnd)
+    if not area or not rect:return False
+    x,y=bounded_origin(rect,area,padding)
+    return (x,y)==rect[:2] or move_window(hwnd,x,y)
 
 def intersects_monitor(rect):
     """MonitorFromRect returns NULL for a rect with no physical screen overlap."""

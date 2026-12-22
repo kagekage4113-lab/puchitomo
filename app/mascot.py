@@ -102,9 +102,8 @@ class Mascot(QWidget):
         self.last_visible_screen=None
         self.recovery_generation=0
         self.drag_monitor=None
-        self.drag_crossed=False
+        self.drag_areas={}
         self.drag_moved=False
-        self.native_drag_offset=None
         self.last_activity=time.monotonic()
         self.idle_sleep=False
         self.live = False
@@ -1223,7 +1222,7 @@ class Mascot(QWidget):
 
     def check_screen_visibility(self):
         # An intentional hide/minimize is not an off-screen accident.
-        if not self.isVisible() or self.isMinimized():
+        if not self.isVisible() or self.isMinimized() or self.drag_offset is not None:
             self.offscreen_since=None; return
         screens=QApplication.screens()
         # Check the character itself rather than an optionally visible bubble or controls.
@@ -1239,11 +1238,6 @@ class Mascot(QWidget):
             sx=(right-x)/self.width(); sy=(bottom-y)/self.height()
             bounds.translate(self.sprite.pos())
             native_visible=native_position.intersects_monitor((x+round(bounds.left()*sx),y+round(bounds.top()*sy),x+round((bounds.right()+1)*sx),y+round((bounds.bottom()+1)*sy)))
-            # A drag stranded on another monitor can still technically be on-screen.
-            if self.drag_offset is not None:
-                cursor_monitor=native_position.cursor_monitor()
-                window_monitor=native_position.window_monitor(int(self.winId()))
-                if cursor_monitor and cursor_monitor!=window_monitor:native_visible=False
         if (native_visible if native_visible is not None else visible_on_screen(rect,screens)):
             self.offscreen_since=None
             if visible_on_screen(rect,screens):
@@ -1252,7 +1246,7 @@ class Mascot(QWidget):
             return
         now=time.monotonic()
         if self.offscreen_since is None:self.offscreen_since=now; return
-        # Allow transient monitor/DPI transitions to settle before cancelling a drag.
+        # Allow transient monitor/DPI transitions to settle.
         if now-self.offscreen_since>=1.0:self.restore_to_screen()
 
     def restore_to_screen(self,primary=False):
@@ -1262,22 +1256,14 @@ class Mascot(QWidget):
         if target is None:target=QApplication.primaryScreen()
         if target is None:return
         self.drag_offset=None; self.grab_candidate=False
-        self.native_drag_offset=None; self.drag_monitor=None
-        self.drag_moved=False; self.drag_crossed=False
+        self.drag_monitor=None; self.drag_areas={}
+        self.drag_moved=False
         if QWidget.mouseGrabber() is self:self.releaseMouse()
         self.set_grabbed(False)
         self.offscreen_since=None; self.last_visible_screen=target.name()
         self.recovery_generation+=1; generation=self.recovery_generation
-        # Destroy and recreate the native layered HWND; hide/show alone can retain its backing surface.
-        self.hide()
-        platform=QApplication.platformName().casefold()
-        if native_position.AVAILABLE and platform=='windows':
-            old_handle=int(self.winId())
-            self.destroy(True,True)
-            self.create()
-            print(f'PuchiTomo 表示再構築: HWND {old_handle} -> {int(self.winId())}',flush=True)
         stop_movie(self.sprite); self.refresh_sprite(); self.showNormal()
-        self.layout().invalidate(); self.layout().activate()
+        self.fit_character_window()
         monitor=native_position.cursor_monitor(primary) if native_position.AVAILABLE else None
         hwnd=int(self.winId())
         if monitor and native_position.move_to_corner(hwnd,monitor,self.native_padding()):
@@ -1285,6 +1271,7 @@ class Mascot(QWidget):
             # DPI changes may resize the HWND after its first move.
             def settle():
                 if self.isVisible() and generation==self.recovery_generation and self.drag_offset is None:
+                    self.fit_character_window()
                     native_position.move_to_corner(int(self.winId()),monitor,self.native_padding()); self.update()
             QTimer.singleShot(200,settle)
         else:
@@ -1431,14 +1418,19 @@ class Mascot(QWidget):
         if QApplication.platformName() == 'windows':
             hwnd = int(self.winId())
             point = native_position.cursor_position()
-            rect = native_position.window_rect(hwnd)
-            offset = self.native_drag_offset
-            if self.grabbed and rect:
-                offset = (round(self.drag_offset.x()*(rect[2]-rect[0])/self.width()),
-                          round(self.drag_offset.y()*(rect[3]-rect[1])/self.height()))
-            if point and offset:
-                x, y = point[0]-offset[0], point[1]-offset[1]
-                if replace_frame:
+            monitor = native_position.cursor_monitor()
+            area = self.drag_areas.get(monitor) or native_position.work_area(monitor)
+            # WM_DPICHANGED can resize this same HWND during SetWindowPos. Re-anchor
+            # once using the new scale, even when the pointer stops at the corner.
+            for attempt in range(2):
+                rect = native_position.window_rect(hwnd)
+                if not (point and rect and area): break
+                scale = self.devicePixelRatioF()
+                x = point[0]-round(self.drag_offset.x()*scale)
+                y = point[1]-round(self.drag_offset.y()*scale)
+                proposed = (x,y,x+rect[2]-rect[0],y+rect[3]-rect[1])
+                x,y = native_position.bounded_origin(proposed,area,self.native_padding(),self.drag_areas.values())
+                if replace_frame and not attempt and native_position.window_monitor(hwnd)==monitor:
                     # Render our widget tree offscreen, including the chat controls.
                     # A plain move followed by a paint can expose the standing frame.
                     image = self.grab().toImage().convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
@@ -1446,8 +1438,9 @@ class Mascot(QWidget):
                         self.update()
                         return
                     self.repaint()
-                if native_position.move_window(hwnd, x, y):
-                    return
+                if not native_position.move_window(hwnd, x, y): break
+                if attempt or self.devicePixelRatioF()==scale: return
+                self.fit_character_window()
         if replace_frame:
             self.repaint()
         self.move(cursor - self.drag_offset)
@@ -1455,12 +1448,11 @@ class Mascot(QWidget):
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
             self.note_activity()
-            self.drag_offset = event.globalPosition().toPoint()-self.frameGeometry().topLeft()
+            self.drag_offset = event.position().toPoint()
             self.recovery_generation+=1
             self.drag_monitor=native_position.window_monitor(int(self.winId())) or native_position.cursor_monitor()
-            self.drag_crossed=False; self.drag_moved=False
-            point=native_position.cursor_position(); rect=native_position.window_rect(int(self.winId()))
-            self.native_drag_offset=(point[0]-rect[0],point[1]-rect[1]) if point and rect else None
+            self.drag_areas={m:a for m in native_position.monitor_rects() if (a:=native_position.work_area(m))}
+            self.drag_moved=False
             self.grab_candidate=self.sprite.geometry().contains(event.position().toPoint()) and 'grabbed' in self.frames
             self.press_x=event.globalPosition().x()
             event.accept()
@@ -1468,8 +1460,6 @@ class Mascot(QWidget):
     def mouseMoveEvent(self, event):
         if self.drag_offset is not None and event.buttons() & Qt.MouseButton.LeftButton:
             self.drag_moved=True
-            monitor=native_position.cursor_monitor()
-            if monitor and self.drag_monitor and monitor!=self.drag_monitor:self.drag_crossed=True
             if self.grab_candidate and not self.grabbed:
                 self.set_grabbed(True, event.globalPosition().toPoint())
                 if self.sprite.drawn_by_parent:
@@ -1488,29 +1478,23 @@ class Mascot(QWidget):
 
     def mouseReleaseEvent(self, event):
         if event.button()!=Qt.MouseButton.LeftButton:return
-        original=self.drag_monitor; crossed=self.drag_crossed; moved=self.drag_moved
+        original=self.drag_monitor; moved=self.drag_moved
         generation=self.recovery_generation
         self.drag_offset = None
-        self.native_drag_offset=None
-        self.drag_monitor=None; self.drag_crossed=False; self.drag_moved=False
+        self.drag_monitor=None; self.drag_areas={}; self.drag_moved=False
         self.set_grabbed(False)
         rect=native_position.content_rect(native_position.window_rect(int(self.winId())),self.native_padding())
         target=native_position.choose_monitor(rect,native_position.monitor_rects(),original) if rect and moved else None
         self.note_activity()
         if moved and QApplication.platformName().casefold()=='windows':
-            if target is None:self.restore_to_screen(); return
-            rebuild=crossed or target!=original or native_position.window_monitor(int(self.winId()))!=target
-            QTimer.singleShot(150,lambda:self.finish_drop(target,rebuild,generation))
+            self.finish_drop(target or native_position.cursor_monitor(),generation)
 
-    def finish_drop(self,target,rebuild,generation):
+    def finish_drop(self,target,generation):
         if generation!=self.recovery_generation or self.drag_offset is not None or not self.isVisible():return
         if not native_position.window_rect(int(self.winId())) or not native_position.work_area(target):
             self.restore_to_screen()
             return
-        if rebuild:
-            self.hide(); self.destroy(True,True); self.create()
-            stop_movie(self.sprite); self.refresh_sprite(); self.showNormal()
-        self.layout().invalidate(); self.layout().activate()
+        # Keep the existing layered surface and its DPI context through the drop.
         self.fit_character_window()
         native_position.contain_window(int(self.winId()),target,self.native_padding())
         self.sprite.update(); self.update(); self.repaint()

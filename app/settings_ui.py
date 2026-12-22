@@ -396,7 +396,7 @@ class SettingsDialog(QDialog):
         advanced.toggled.connect(panel.setVisible)
         layout.addWidget(advanced)
         layout.addWidget(panel)
-        about=QLabel(tr('ぷちとも 1.1.1 · 制作：OmebuAILab<br>ぷちともをアンインストールしても、Codex CLI と VOICEVOX は残ります。<br><a href="https://voicevox.hiroshiba.jp/term/">VOICEVOX 利用規約</a>・各キャラクターの利用規約をご確認ください。','PuchiTomo 1.1.1 · OmebuAILab<br>Uninstalling PuchiTomo leaves Codex CLI and VOICEVOX installed.<br>Check the <a href="https://voicevox.hiroshiba.jp/term/">VOICEVOX terms</a> and each character’s terms.')); about.setOpenExternalLinks(True); about.setWordWrap(True); layout.addWidget(about)
+        about=QLabel(tr('ぷちとも 1.1.2 · 制作：OmebuAILab<br>ぷちともをアンインストールしても、Codex CLI と VOICEVOX は残ります。<br><a href="https://voicevox.hiroshiba.jp/term/">VOICEVOX 利用規約</a>・各キャラクターの利用規約をご確認ください。','PuchiTomo 1.1.2 · OmebuAILab<br>Uninstalling PuchiTomo leaves Codex CLI and VOICEVOX installed.<br>Check the <a href="https://voicevox.hiroshiba.jp/term/">VOICEVOX terms</a> and each character’s terms.')); about.setOpenExternalLinks(True); about.setWordWrap(True); layout.addWidget(about)
         from PySide6.QtCore import QUrl
         from PySide6.QtGui import QDesktopServices
         legal=QPushButton(tr('利用規約・プライバシー・クレジット','Terms, privacy & credits'))
