@@ -4,7 +4,7 @@
 
 Windowsのデスクトップで、好きなキャラクターと文字や声で会話できるアプリです。話しかけたときは表情を変えて返事をします。作業中は操作バーを隠して、キャラクターだけを机の隅に置いておけます。
 
-**1.1.0** · Windows 10 / 11 x64 · 日本語 / English · [MIT（コード）](LICENSE) · [素材と音声の利用条件](app/ASSETS.md)
+**1.1.1** · Windows 10 / 11 x64 · 日本語 / English · [MIT（コード）](LICENSE) · [素材と音声の利用条件](app/ASSETS.md)
 
 **[Windows 版をダウンロード / Download for Windows](https://github.com/kagekage4113-lab/puchitomo/releases/latest)**
 
@@ -16,6 +16,8 @@ Windowsのデスクトップで、好きなキャラクターと文字や声で�
 - **一緒に過ごす**　日本語と英語で各5種類の初期キャラクター。性格・話し方・声・大きさを変えられます。右クリックで操作バーを表示、非表示にできます。
 - **自分で作る**　好きな立ち絵からキャラクターを作り、登録後も編集や削除ができます。[ぷちねこの作例と手順](app/SheetLab/使い方.md)
 - **表情とポーズを組み合わせる**　ぷちねこに「怒りながら万歳して」と話しかけてみてください。追加のMotionシートで、自作キャラにも7ポーズを登録できます。「設定 → 人格」で表情と動作の頻度を個別に調整できます。[追加手順と外部描画](app/SheetLab/Motion.md)
+
+**v1.1.1**　長髪のキャラで目や口があごの下にずれる場合は「ポーズを追加」の「顎の位置 Y」を調整できます。尻尾が二重になるときは「通常の背面装飾を隠す」をオンにしてください。
 
 ## ソースから起動する
 
@@ -52,6 +54,8 @@ py -3.12 -m venv .venv
 ## English
 
 Quit PuchiTomo before updating. Download the Windows x64 setup EXE from [Releases](https://github.com/kagekage4113-lab/puchitomo/releases/latest). Try asking Puchineko to “raise both hands with an angry face.” You can adjust expression and gesture frequency independently, edit saved characters, and add [optional poses](app/SheetLab/Motion.md) to your own artwork.
+
+**v1.1.1** In Add poses, adjust Chin Y if the face is too low on a long-haired character. Enable Hide neutral rear layer if the body already includes a tail.
 
 Typing or starting Live triggers a Codex connection and usage check. Text drafts stay on your device until you send them.
 

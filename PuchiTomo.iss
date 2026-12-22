@@ -4,8 +4,9 @@
 [Setup]
 AppId=OmebuAILab.PuchiTomo.Preview
 AppName=PuchiTomo
-AppVersion=1.1.0
-AppVerName=PuchiTomo 1.1.0
+AppVersion=1.1.1
+VersionInfoVersion=1.1.1.0
+AppVerName=PuchiTomo 1.1.1
 DefaultDirName={localappdata}\Programs\PuchiTomo
 DefaultGroupName=PuchiTomo
 DisableProgramGroupPage=yes
@@ -18,7 +19,7 @@ WizardStyle=modern
 Compression=lzma2/fast
 SolidCompression=yes
 OutputDir=dist
-OutputBaseFilename=PuchiTomo-1.1.0-Windows-x64
+OutputBaseFilename=PuchiTomo-Setup-v1.1.1-Windows-x64
 AppPublisher=OmebuAILab
 SetupIconFile=app\assets\PuchiTomo.ico
 UninstallDisplayIcon={app}\assets\PuchiTomo.ico

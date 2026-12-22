@@ -37,6 +37,17 @@ Characters with Motion enabled can respond to requests such as “angrily raise 
 - 不要な姿勢は「このポーズを使う」をオフにします。全部外すときは「シートを外す」。変更後は「適用」で戻り、通常シートと一緒に保存します。作成画面で Ctrl+Z で元に戻せます。
 - 追加データは保存したPNGの専用領域に入ります。元ファイルを保管してください。編集ソフトで再保存すると配置やポーズの情報が消える場合があります。
 
+## 長髪と尻尾の調整 / Long hair and tails
+
+「ポーズを追加」で元のMotionシートを読み込むと、顔の下の輪郭と髪の重なりから顎の位置を推定します。「追加ポーズ共通」は7ポーズに反映されます。通常姿勢とつままれ姿は変わりません。
+
+1. 「説明」や「万歳」で顔を確認します。髪が服を覆う場合は「長髪を体の後ろに描く」をオン。首の上は顔を手前に残し、服や腕を髪の前に描きます。顔や髪の色、輪郭によっては自動判定が外れます。
+2. 目や口が髪の中に出たら「顎の位置 Y」を小さくします。目安は頭のマスの上端から顎の下端までを、1マス704として測った値です。頭の大きさも一緒に変わります。必要に応じて個別の「頭の位置」「表情の移動」も調整します。
+3. 追加の体に尻尾などが描かれている場合は「通常の背面装飾を隠す」を確認します。重なりが多いと自動でオンになります。背面の他の飾りも隠れるため、残したいときはオフにします。
+4. 「適用」して通常の作成画面で保存してください。以前のPNGも開けます。旧版で保存した配置は自動変更しません。新しい推定を試す場合は元のMotionシートを読み込み直してください。再読込で個別のポーズ調整が置き換わるので、先にコピーを残してください。
+
+In **Add poses**, check the settings shared by all seven extra poses. Enable **Draw long hair behind body** to place the arms and outfit in front of the hair. Lower **Chin Y** if the features sit below the face. It measures from the top of a 704-unit tile and adjusts head size too. Use **Hide neutral rear layer** for duplicated tails. It hides the entire rear layer during extra poses. Neutral and grabbed poses stay unchanged. Apply and save. Older sheets keep their placements. Reimporting the raw Motion sheet reruns detection and replaces individual pose adjustments. Keep a copy first.
+
 ## 外部描画 / Offline rendering
 
 次の例をアプリフォルダーの scene.json に保存した場合、下のコマンドで開始から1.5秒時点の透過PNGを1枚作れます。会話、音声合成、動画編集、サーバー起動は行いません。信頼できるローカルファイルを使用してください。

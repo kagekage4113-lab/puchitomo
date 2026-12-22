@@ -6,14 +6,14 @@ import tempfile
 import wave
 
 from PySide6.QtCore import QTimer
-from PySide6.QtGui import QImage
+from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtWidgets import QApplication, QLabel
 
 sys.path.insert(0, str(Path('app').resolve()))
 from character_assets import CharacterArt, create_preset
 from render_scene import Scene
 from SheetLab.assemble import Sheet
-from SheetLab.motion import CHUNK, read_motion
+from SheetLab.motion import CHUNK, fit_motion, read_motion
 from SheetLab.motion_ui import MotionEditor
 from SheetLab.sheetlab import Lab
 
@@ -24,6 +24,77 @@ lab.add_sheets([sample])
 pack = lab.sheet.motion
 assert pack.available() == tuple(range(8))
 original = lab.sheet.renderer.render('natural').toImage()
+assert not pack.rear_hair and not pack.hide_rear
+assert not fit_motion(pack.atlas, lab.sheet.renderer).rear_hair
+
+
+def hair_fixture():
+    # A face with a dark jaw outline, long hair and a raised arm beside it.
+    atlas = QImage(2816, 1408, QImage.Format.Format_ARGB32_Premultiplied)
+    atlas.fill(0)
+    painter = QPainter(atlas)
+    painter.fillRect(140, 60, 420, 595, QColor('brown'))
+    painter.fillRect(200, 180, 300, 260, QColor('ivory'))
+    painter.fillRect(280, 440, 140, 3, QColor('black'))
+    for i in range(1, 8):
+        x, y = i%4*704, i//4*704
+        painter.fillRect(x+320, y+205, 70, 476, QColor('blue'))
+        painter.fillRect(x+173, y+239, 326, 82, QColor('blue'))
+    painter.end()
+    return atlas
+
+
+def check_long_hair(root):
+    before = lab.sheet.motion
+    hair = root/'hair.png'
+    assert hair_fixture().save(str(hair))
+    dialog = MotionEditor(lab)
+    dialog.load(hair)
+    draft = dialog.draft
+    assert draft.rear_hair and 439 <= draft.chin[1] <= 445
+    assert dialog.hair.isChecked()
+    base = lab.sheet.renderer
+    assert draft.compose(base, 0) is base
+    frame = draft.compose(base, 1).head.toImage()
+    assert frame.pixelColor(335, 303).name() == '#fffff0'  # face over neck
+    assert frame.pixelColor(275, 351).name() == '#0000ff'  # arm over hair
+    dialog.hair.click()
+    assert dialog.draft.compose(base, 1).head.toImage().pixelColor(275, 351).name() == '#a52a2a'
+    dialog.chin_y.setValue(470)
+    assert all(p.head < old.head for p, old in zip(dialog.draft.poses, draft.poses))
+    dialog.reset_shared()
+    assert dialog.draft.chin == draft.chin and dialog.draft.rear_hair
+    dialog.chin_y.setValue(445)
+    dialog.reset_pose()
+    updated = dialog.draft.update(2, angle=-5)
+    dialog.reject()
+    assert lab.sheet.motion is before
+    sheet = Sheet(sample)
+    sheet.motion = updated
+    saved = root/'hair-saved.png'
+    sheet.save(saved)
+    opened = Sheet(saved)
+    assert opened.motion.rear_hair and opened.motion.chin[1] == 445
+    assert opened.motion.poses == updated.poses
+    art = CharacterArt(root, {'sprite':saved.name})
+    art.set_pose(2)
+    assert art.parts.render('joy').toImage() == updated.compose(base, 2).render('joy').toImage()
+    assert opened.render().toImage() == original
+    # This optional layer must disappear in the timed renderer too.
+    decorated = Sheet(sample).renderer
+    decorated.accessory.fill(QColor('green'))
+    decorated.has_back = True
+    from dataclasses import replace
+    hidden = replace(updated, hide_rear=True)
+    assert hidden.compose(decorated, 0).has_back
+    posed = hidden.compose(decorated, 1)
+    assert not posed.has_back and posed.rear_box is None
+    for seconds in (None, .42):
+        assert posed.render('natural', seconds=seconds).toImage().pixelColor(0, 0).alpha() == 0
+    sheet.motion = hidden
+    sheet.save(saved)
+    assert read_motion(saved).hide_rear
+    print('PASS long hair, chin adjustment, occlusion, saved poses and legacy sheet')
 
 
 def edit():
@@ -45,6 +116,7 @@ lab.step(True)
 assert lab.sheet.motion.poses[1].angle == -7
 with tempfile.TemporaryDirectory(dir=Path('review')) as folder:
     root = Path(folder).resolve()
+    check_long_hair(root)
     new = root/'new.png'
     lab.sheet.save(new)
     reopened = Sheet(new)

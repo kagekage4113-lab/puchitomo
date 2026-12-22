@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass, replace
 
 import numpy as np
 from PySide6.QtCore import QBuffer, QIODevice, QRectF, Qt
-from PySide6.QtGui import QImage, QPainter, QPixmap, QTransform
+from PySide6.QtGui import QImage, QPainter, QPainterPath, QPixmap, QTransform
 
 from language import tr
 
@@ -54,9 +54,12 @@ class Motion:
     chin: tuple
     origin: tuple
     poses: tuple
+    rear_hair: bool = False
+    hide_rear: bool = False
 
     def __post_init__(self):
-        if (len(self.poses) != 7 or len(self.chin) != 2 or len(self.origin) != 2
+        if (type(self.rear_hair) is not bool or type(self.hide_rear) is not bool
+                or len(self.poses) != 7 or len(self.chin) != 2 or len(self.origin) != 2
                 or any(type(v) not in (float, int) or not 0 <= v <= UNIT
                        for v in self.chin + self.origin)):
             raise ValueError(INVALID)
@@ -75,6 +78,13 @@ class Motion:
     def available(self):
         return (0,) + tuple(i for i, p in enumerate(self.poses, 1) if p.enabled)
 
+    def move_chin(self, y):
+        """Keep the fitted crown height and each pose's custom scale."""
+        top = head_top(self.atlas)
+        ratio = max(1, self.chin[1]-top) / max(1, y-top)
+        poses = tuple(replace(p, head=min(3, max(.1, p.head*ratio))) for p in self.poses)
+        return replace(self, chin=(self.chin[0], y), poses=poses)
+
     def compose(self, base, index):
         """Build one posed PartsSheet on selection. Blink and speech reuse this base."""
         if not index:
@@ -90,18 +100,41 @@ class Motion:
         result.head.fill(Qt.GlobalColor.transparent)
         if base.foreground is None:  # legacy split sheet, suppress original body
             result.body = QPixmap()
+        if self.hide_rear:
+            result.accessory = QPixmap()
+            result.rear_box = None
+            result.has_back = False
         anchor = QTransform()
         anchor.translate(p.x*unit, p.y*unit)
         anchor.rotate(p.angle)
         painter = QPainter(result.head)
         try:
             painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-            painter.drawImage(QRectF((352-p.body_x*p.body)*unit, (694-p.floor*p.body)*unit,
-                                     side*p.body, side*p.body), self.atlas,
-                              QRectF(index%4*tile, index//4*tile, tile, tile))
+            body = QRectF((352-p.body_x*p.body)*unit, (694-p.floor*p.body)*unit,
+                          side*p.body, side*p.body)
+            source = QRectF(index%4*tile, index//4*tile, tile, tile)
+            if not self.rear_hair:
+                painter.drawImage(body, self.atlas, source)
             painter.setTransform(anchor)
             painter.drawImage(QRectF(-self.chin[0]*p.head*unit, -self.chin[1]*p.head*unit,
                                      side*p.head, side*p.head), self.atlas, QRectF(0, 0, tile, tile))
+            if self.rear_hair:
+                # Paint the arms and torso over the hair, keeping the face in
+                # front. The jaw mask rotates with the head, not the torso.
+                r = max(1, (self.origin[1]-18)*.38*unit)
+                face = QPainterPath()
+                face.moveTo(-r, -2*side)
+                face.lineTo(-r, -.55*r)
+                face.quadTo(-.85*r, -.14*r, 0, 2*unit)
+                face.quadTo(.85*r, -.14*r, r, -.55*r)
+                face.lineTo(r, -2*side)
+                face.closeSubpath()
+                painter.resetTransform()
+                outside = QPainterPath()
+                outside.addRect(QRectF(result.head.rect()))
+                painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+                painter.setClipPath(outside.subtracted(anchor.map(face)))
+                painter.drawImage(body, self.atlas, source)
         finally:
             painter.end()
         anchor.translate(p.face_x*unit, p.face_y*unit)
@@ -112,6 +145,67 @@ class Motion:
         result.ground = round(642*unit)
         result.margin = min(base.margin, max(0, round((352-max(p.body_x, UNIT-p.body_x)*p.body)*unit)))
         return result
+
+
+def head_tile(atlas):
+    tile = atlas.width() // 4
+    return atlas.copy(0, 0, tile, tile).scaled(UNIT, UNIT).convertToFormat(QImage.Format.Format_RGBA8888)
+
+
+def head_top(atlas):
+    image = head_tile(atlas)
+    alpha = np.frombuffer(image.constBits(), np.uint8).reshape(UNIT, UNIT, 4)[:, :, 3]
+    rows = np.flatnonzero((alpha > 120).any(axis=1))
+    return int(rows[0]) if rows.size else 0
+
+
+def find_jaw(atlas, center, top, bottom, width):
+    """Look for a light cheek ending in a dark contour with opaque hair below.
+
+    Sample across the middle, away from ears, side locks and headsets.
+    Sparse tails, a transparent neck or low contrast keep the legacy fit.
+    """
+    height = bottom-top
+    if height < max(210, width*.98):
+        return None
+    image = head_tile(atlas)
+    pixels = np.frombuffer(image.constBits(), np.uint8).reshape(UNIT, UNIT, 4)
+    radius = max(4, round(width*.073))
+    strip = pixels[:, max(0, center-radius):center+radius]
+    light = strip[:, :, :3].mean(axis=2)
+    solid = (strip[:, :, 3] > 120).mean(axis=1)
+    rows = np.arange(top+round(height*.45), top+round(height*.84))
+    above = light[rows-12]
+    below = light[rows+18]
+    dark = np.minimum.reduce([light[rows-i] for i in range(5)])
+    score = np.median(above-dark, axis=1)
+    good = ((np.median(above, axis=1)>150) & (np.median(above-below, axis=1)>25)
+            & (np.minimum.reduce([solid[rows+i] for i in (-12, 0, 18, 32)])>.85))
+    score[~good] = 0
+    best = int(np.argmax(score))
+    return int(rows[best]) if score[best] > 60 else None
+
+
+def repeats_accessory(base, masks, poses):
+    """Check for an already drawn rear prop (e.g. a tail) in most body tiles."""
+    if not base.has_back or base.foreground is None:
+        return False
+
+    def silhouette(pix):
+        image = pix.toImage().scaled(UNIT, UNIT).convertToFormat(QImage.Format.Format_Alpha8)
+        return np.frombuffer(image.constBits(), np.uint8).reshape(UNIT, UNIT) > 120
+
+    y, x = np.where(silhouette(base.accessory) & ~silhouette(base.head))
+    if len(x) < 250:
+        return False
+    matches = 0
+    for mask, p in zip(masks, poses):
+        u = np.rint((x-352)/p.body + p.body_x).astype(int)
+        v = np.rint((y-694)/p.body + p.floor).astype(int)
+        valid = (u>=0) & (v>=0) & (u<UNIT) & (v<UNIT)
+        if mask[v[valid], u[valid]].sum() > .7*len(x):
+            matches += 1
+    return matches >= 5
 
 
 def fit_motion(atlas, base):
@@ -130,6 +224,9 @@ def fit_motion(atlas, base):
     middle = (left+right)//2
     center = np.where(masks[0, :, middle-30:middle+10])[0]
     chin = (round(middle-.036*(right-left)), int(center.max()) if center.size else bottom)
+    jaw = find_jaw(atlas, chin[0], top, chin[1], right-left)
+    if jaw is not None:
+        chin = (round(middle-.05*(right-left)), jaw)
     mouth = base.details['mouth'][0][1]
     factor = UNIT/base.side
     origin = (max(0, min(UNIT, round((mouth.x()+mouth.width()/2)*factor))),
@@ -151,7 +248,8 @@ def fit_motion(atlas, base):
         poses.append(Pose(round(344+(neck-365)*body, 1), round(cy, 1),
                           (0, -2, 6, -1, 6, -11, 2)[i-1], round(head, 3),
                           round(body, 3), foot))
-    return Motion(atlas, chin, origin, tuple(poses))
+    return Motion(atlas, chin, origin, tuple(poses), rear_hair=jaw is not None,
+                  hide_rear=repeats_accessory(base, masks[1:], poses))
 
 
 def png_bytes(image):
@@ -167,6 +265,7 @@ def write_sheet(device, image, motion):
         return image.save(device, 'PNG')
     main = png_bytes(image)
     meta = json.dumps(dict(version=1, chin=motion.chin, origin=motion.origin,
+                           rear_hair=motion.rear_hair, hide_rear=motion.hide_rear,
                            poses=[asdict(p) for p in motion.poses]), allow_nan=False).encode()
     data = struct.pack('>I', len(meta)) + meta + png_bytes(motion.atlas)
     if len(data) > MAX_BYTES:
@@ -209,6 +308,7 @@ def read_motion(path):
         if image.isNull() or image.width() != w or image.height() != h:
             raise ValueError(INVALID)
         return Motion(image, tuple(info['chin']), tuple(info['origin']),
-                      tuple(Pose(**p) for p in info['poses']))
+                      tuple(Pose(**p) for p in info['poses']),
+                      rear_hair=info.get('rear_hair', False), hide_rear=info.get('hide_rear', False))
     except (ValueError, KeyError, TypeError, RecursionError) as exc:
         raise ValueError(INVALID) from exc

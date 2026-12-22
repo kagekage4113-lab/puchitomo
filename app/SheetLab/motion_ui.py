@@ -1,5 +1,6 @@
 """Attach and tune an optional Motion sheet without changing the regular atlas."""
 import time
+from dataclasses import replace
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QTransform
@@ -10,7 +11,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog,
 
 from language import tr
 from .assemble import MOODS, as_image, read
-from .motion import TITLES, fit_motion
+from .motion import TITLES, UNIT, fit_motion, head_top
 
 PROMPT = tr(
     '添付の通常シートの左上と同じキャラクターで、追加ポーズ用の透過PNGを1枚作成。'
@@ -20,6 +21,7 @@ PROMPT = tr(
     '②説明（両手のひらを上に広げる）、③指差し、④考える（片手を顎の下へ）。'
     '下段左から⑤万歳（両手を広いV字に上げる）、⑥驚き、⑦落胆、⑧腕組み。'
     '②〜⑧は頭なし、首から靴底まで。全て同じ縮尺。首を中央、靴底をマス下端の少し上に揃える。'
+    '長髪の場合は後ろ髪を①にまとめ、顎の輪郭をはっきり描く。体には髪を重複させない。'
     '頭は後で重ねるので手が顔に隠れない配置に。通常姿勢の追加は不要。',
     'Create one transparent 2816×1408 PNG of the character in the top-left of the attached regular sheet. '
     'Use four columns and two rows of equal squares. No borders, labels, background, shadows or checkerboard. '
@@ -28,6 +30,7 @@ PROMPT = tr(
     'explain with palms open, point, think with one hand below chin. '
     'Bottom row: celebrate with arms in a wide V, shock, disappointed, arms crossed. '
     'Cells 2–8 are headless bodies from neck to shoes, same scale, neck centered and feet near the bottom. '
+    'For long hair keep all hair in cell 1 and draw a distinct chin outline. Do not duplicate hair on bodies. '
     'Keep hands clear of the head area. Omit the neutral pose.')
 
 
@@ -102,6 +105,27 @@ class MotionEditor(QDialog):
                             'Top   Head / Explain / Point / Think\nBottom   Celebrate / Shock / Disappointed / Arms crossed'))
         legend.setWordWrap(True)
         side.addWidget(legend)
+        self.shared = QWidget()
+        common = QFormLayout(self.shared)
+        common.setContentsMargins(0, 4, 0, 4)
+        common.addRow(QLabel(tr('追加ポーズ共通', 'All extra poses')))
+        self.hair = QCheckBox(tr('長髪を体の後ろに描く', 'Draw long hair behind body'))
+        self.hair.toggled.connect(lambda value: self.set_shared(rear_hair=value))
+        common.addRow(self.hair)
+        self.chin_y = QDoubleSpinBox()
+        self.chin_y.setDecimals(1)
+        self.chin_y.setKeyboardTracking(False)
+        self.chin_y.setToolTip(tr('髪の先ではなく、頭のマス上端から顎までの位置（704換算）。全ポーズの頭の大きさも連動します。',
+                                  'Chin height from the top of the head tile (704 units). Rescales all heads.'))
+        self.chin_y.valueChanged.connect(self.move_chin)
+        common.addRow(tr('顎の位置 Y', 'Chin Y'), self.chin_y)
+        self.hide_rear = QCheckBox(tr('通常の背面装飾を隠す', 'Hide neutral rear layer'))
+        self.hide_rear.setToolTip(tr('尻尾などが体にも描かれていて二重になるときに使います。',
+                                     'Use for tails or other props already on the bodies.'))
+        self.hide_rear.toggled.connect(lambda value: self.set_shared(hide_rear=value))
+        common.addRow(self.hide_rear)
+        common.addRow(button(tr('共通設定を元に戻す', 'Reset shared settings'), self.reset_shared))
+        side.addWidget(self.shared)
         self.panel = QWidget()
         side.addWidget(self.panel)
         form = QFormLayout(self.panel)
@@ -153,8 +177,41 @@ class MotionEditor(QDialog):
         self.pose.blockSignals(True)
         self.pose.setCurrentIndex(1 if self.draft else 0)
         self.pose.blockSignals(False)
+        self.sync_shared()
         self.status.setText(tr('適用後、作成画面で保存すると1枚のPNGにまとまります。',
                                'Apply, then save in the creator to keep everything in one PNG.'))
+        if self.draft and (self.draft.rear_hair or self.draft.hide_rear):
+            self.status.setText(tr('追加ポーズ共通の設定を確認してください。顎の位置と背面装飾は変更できます。',
+                                   'Check the shared settings for the chin and rear layer before applying.'))
+        self.select()
+
+    def sync_shared(self):
+        self.shared.setVisible(bool(self.draft))
+        if not self.draft:
+            return
+        for widget, checked in ((self.hair, self.draft.rear_hair),
+                                (self.hide_rear, self.draft.hide_rear)):
+            widget.blockSignals(True)
+            widget.setChecked(checked)
+            widget.blockSignals(False)
+        self.hide_rear.setEnabled(self.base.has_back)
+        self.chin_y.blockSignals(True)
+        self.chin_y.setRange(min(self.draft.chin[1], head_top(self.draft.atlas)+80), UNIT)
+        self.chin_y.setValue(self.draft.chin[1])
+        self.chin_y.blockSignals(False)
+
+    def set_shared(self, **changes):
+        self.draft = replace(self.draft, **changes)
+        self.compose()
+
+    def move_chin(self, y):
+        self.draft = self.draft.move_chin(y)
+        self.select()
+
+    def reset_shared(self):
+        self.draft = replace(self.draft.move_chin(self.original.chin[1]),
+                             rear_hair=self.original.rear_hair, hide_rear=self.original.hide_rear)
+        self.sync_shared()
         self.select()
 
     def select(self):
@@ -179,7 +236,8 @@ class MotionEditor(QDialog):
 
     def reset_pose(self):
         i = self.pose.currentIndex()
-        self.draft = self.draft.update(i, **vars(self.original.poses[i-1]))
+        original = self.original.move_chin(self.draft.chin[1])
+        self.draft = self.draft.update(i, **vars(original.poses[i-1]))
         self.select()
 
     def compose(self):

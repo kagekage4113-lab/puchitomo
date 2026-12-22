@@ -134,7 +134,7 @@ def check_chat(login=False):
         if status.returncode:raise RuntimeError(tr('ログインが完了していません。ブラウザを確認して再試行してください。','Sign-in incomplete. Check your browser.'))
     rpc=RPC([exe,'app-server','--listen','stdio://'])
     try:
-        rpc.call('initialize',{'clientInfo':{'name':'apets','title':'PuchiTomo','version':'1.1.0'}},timeout=18)
+        rpc.call('initialize',{'clientInfo':{'name':'apets','title':'PuchiTomo','version':'1.1.1'}},timeout=18)
         rpc.send({'method':'initialized','params':{}})
         user=rpc.call('account/read',{'refreshToken':False},timeout=12).get('account') or {}
         if user.get('type')!='chatgpt':raise SignInRequired(tr('「ChatGPTでログイン」を選んでください。','Select Sign in.'))
